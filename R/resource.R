@@ -82,7 +82,7 @@ clean <- function(x, name, path, key, opt, ctx, parent = "") {
       ctx$drop(path)
       return(NULL)
     }
-    y <- safe_text(x)
+    y <- safe_text(x, opt$rules)
     if (!identical(y, enc2utf8(x))) ctx$mask(path)
     return(y)
   }
@@ -94,7 +94,7 @@ clean <- function(x, name, path, key, opt, ctx, parent = "") {
     ctx$drop(path)
     return(NULL)
   }
-  if (nrow(find_text(enc2utf8(x)))) {
+  if (nrow(find_text(enc2utf8(x), opt$rules))) {
     if (name == "code") {
       # Terminology codes can look like a cedula, so a person decides.
       ctx$review(path)
@@ -140,7 +140,8 @@ safe_list <- function(x, key, opt, ctx) {
     val <- x[[name]]
     if (name == "birthDate") {
       if (is.character(val) && length(val) == 1L && grepl(date_like, val)) {
-        out$birthDate <- substr(val, 1L, 4L)
+        year <- substr(val, 1L, 4L)
+        if (opt$year - as.integer(year) > opt$max_age) ctx$drop(path) else out$birthDate <- year
       } else {
         ctx$drop(path)
       }
@@ -153,9 +154,14 @@ safe_list <- function(x, key, opt, ctx) {
   out
 }
 
-check_options <- function(dates, text) {
+check_options <- function(dates, text, rules, max_age, today) {
+  check_rules(rules)
+  if (!is.numeric(max_age) || length(max_age) != 1L || is.na(max_age) || max_age < 0) {
+    stop("`max_age` must be one number. Use Inf to keep every birth year.", call. = FALSE)
+  }
   list(dates = match.arg(dates, c("month", "year", "keep")),
-       text = match.arg(text, c("remove", "mask")))
+       text = match.arg(text, c("remove", "mask")),
+       rules = rules, max_age = max_age, year = as.integer(format(as.Date(today), "%Y")))
 }
 
 #' Pseudonymize FHIR R4 resources
@@ -166,7 +172,8 @@ check_options <- function(dates, text) {
 #' Only the elements in [safe_policy()] are kept: names, identifiers,
 #' telephones, photographs, contacts, narrative, extensions, contained
 #' resources and any unknown element are removed. Of an address, only state and
-#' country stay. Ids and local references become keyed pseudonyms, so links
+#' country stay (if your country has states with few people, see
+#' [safe_places()]). Ids and local references become keyed pseudonyms, so links
 #' between resources still work. Birth dates are reduced to the year.
 #'
 #' The result is **pseudonymized, not anonymous**: rare diagnoses, dates and
@@ -181,6 +188,10 @@ check_options <- function(dates, text) {
 #'   leaves them as they are.
 #' @param text `"remove"` (default) deletes written text; `"mask"` keeps it
 #'   after [safe_text()], which does not find names.
+#' @param rules Rules from [safe_rules()] to find identity numbers.
+#' @param max_age Birth years that give an age above this one are removed,
+#'   because few people reach it.
+#' @param today Date used to work out the age.
 #' @return `safe_resource()` gives a JSON string, with the report in the
 #'   attribute `"report"`. `safe_ndjson()` gives the report invisibly: a data
 #'   frame with the `action`, the element `path` and how many times (`n`).
@@ -198,15 +209,16 @@ check_options <- function(dates, text) {
 #' readLines(output)
 #' unlink(output)
 #' @export
-safe_resource <- function(json, key, dates = "month", text = "remove") {
+safe_resource <- function(json, key, dates = "month", text = "remove",
+                          rules = safe_rules(), max_age = 89, today = Sys.Date()) {
   check_key(key)
-  opt <- check_options(dates, text)
+  opt <- check_options(dates, text, rules, max_age, today)
   if (!is.character(json) || length(json) != 1L || is.na(json)) {
     stop("`json` must be one string.", call. = FALSE)
   }
   ctx <- new_context()
   out <- write_json(safe_list(parse_json(json), key, opt, ctx))
-  structure(out, report = report(ctx), class = "safe_json")
+  structure(out, report = report(ctx, opt), class = "safe_json")
 }
 
 #' @export
@@ -215,7 +227,7 @@ print.safe_json <- function(x, ...) {
   invisible(x)
 }
 
-report <- function(ctx) {
+report <- function(ctx, opt, n = 1L) {
   g <- ctx$get()
   rows <- lapply(names(g), function(a) {
     if (!length(g[[a]])) return(NULL)
@@ -223,14 +235,20 @@ report <- function(ctx) {
     data.frame(action = a, path = names(n), n = as.integer(n))
   })
   out <- do.call(rbind, rows)
-  if (is.null(out)) data.frame(action = character(), path = character(), n = integer()) else out
+  if (is.null(out)) out <- data.frame(action = character(), path = character(), n = integer())
+  attr(out, "settings") <- list(
+    resources = n, dates = opt$dates, text = opt$text, max_age = opt$max_age,
+    rules = unique(vapply(opt$rules, `[[`, "", "type")),
+    version = as.character(utils::packageVersion("fhirsafe")))
+  out
 }
 
 #' @rdname safe_resource
 #' @export
-safe_ndjson <- function(input, output, key, dates = "month", text = "remove") {
+safe_ndjson <- function(input, output, key, dates = "month", text = "remove",
+                          rules = safe_rules(), max_age = 89, today = Sys.Date()) {
   check_key(key)
-  opt <- check_options(dates, text)
+  opt <- check_options(dates, text, rules, max_age, today)
   if (!file.exists(input)) stop("`input` does not exist.", call. = FALSE)
   if (file.exists(output)) stop("`output` already exists; it is not replaced.", call. = FALSE)
   part <- tempfile("fhirsafe-", tmpdir = dirname(output))
@@ -254,5 +272,5 @@ safe_ndjson <- function(input, output, key, dates = "month", text = "remove") {
   close(to)
   done <- TRUE
   if (!file.rename(part, output)) stop("Could not write `output`.", call. = FALSE)
-  invisible(report(ctx))
+  invisible(report(ctx, opt, n))
 }

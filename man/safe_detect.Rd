@@ -5,12 +5,15 @@
 \alias{safe_text}
 \title{Find or mask identifying numbers and e-mail addresses in text}
 \usage{
-safe_detect(x)
+safe_detect(x, rules = safe_rules())
 
-safe_text(x)
+safe_text(x, rules = safe_rules())
 }
 \arguments{
 \item{x}{Character vector.}
+
+\item{rules}{Rules from \code{\link[=safe_rules]{safe_rules()}}. By default, those of every country
+included.}
 }
 \value{
 \code{safe_detect()} gives a data frame with the element (\code{row}), the
@@ -18,16 +21,17 @@ safe_text(x)
 gives \code{x} with each finding replaced by its type, such as \verb{[EC_CI]}.
 }
 \description{
-Looks for Ecuadorian cedulas and RUC numbers, telephone numbers and e-mail
-addresses. A cedula with a correct check digit is found without any keyword;
-one with a wrong digit is found only after words such as "cedula" or
-"historia clinica".
+Looks for e-mail addresses, telephone numbers and the identity documents in
+\code{\link[=safe_rules]{safe_rules()}}. A number with a correct check digit is found without any
+announcing word; one with a wrong digit, only after a word such as "cedula",
+"passport" or "patient id".
 }
 \details{
 \strong{It does not find names, addresses or dates.} Free text needs human review.
 }
 \examples{
-note <- "Historia clinica 1710034065, telefono 099 123 4567"
+note <- "Historia clinica 1710034065, telefono +593 99 123 4567"
 safe_detect(note)
 safe_text(note)
+safe_text("Passport no. AB1234567")
 }

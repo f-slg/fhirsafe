@@ -1,6 +1,6 @@
 # fhirsafe <img src="man/figures/logo.png" align="right" height="120" alt="Logotipo hexagonal de fhirsafe" />
 
-**Protege los datos personales de recursos HL7® FHIR® R4 en R antes de analizarlos o compartirlos.**
+**Protege los datos personales de recursos HL7® FHIR® R4 en R, mide a quién se podría reconocer todavía y lo deja documentado. Para cualquier país.**
 
 [English](README.md) · [Página web](https://f-slg.github.io/fhirsafe/)
 
@@ -15,9 +15,15 @@
   campo inesperado se quitan, y un informe lo cuenta sin mostrar los valores.
 - **Los enlaces siguen funcionando.** Cada identidad se cambia por un código
   hecho con una clave secreta (HMAC-SHA-256).
-- **Fechas más cortas.** Del nacimiento queda el año; de las demás, año y mes.
-- **Notas escritas.** Se quitan. Si las necesitas, puedes conservarlas con las
-  cédulas, los RUC, los teléfonos y los correos ocultos.
+- **Fechas más cortas.** Del nacimiento queda el año, y nada si la persona pasa
+  de 89 años; de las demás, año y mes.
+- **Notas escritas.** Se quitan. Si las necesitas, puedes conservarlas con los
+  correos, los teléfonos y los números de identidad ocultos.
+- **Mide el riesgo.** Cuenta cuántas personas quedan solas en su grupo
+  (k-anonimato y l-diversidad) y oculta combinaciones raras hasta que cada grupo
+  tenga k personas.
+- **Borrador del protocolo técnico** en español o inglés, con lo que se hizo, el
+  riesgo medido y las preguntas que debe responder una persona.
 - **Se detiene ante la duda:** recursos no admitidos, `modifierExtension`, JSON
   dañado o un archivo de salida que ya existe.
 
@@ -41,7 +47,29 @@ informe
 
 safe_text("Historia clínica 1710034065, tel. 099 123 4567")
 #> "Historia clínica [EC_CI], tel. [PHONE]"
+
+personas <- safe_people("protegido.ndjson")     # una fila por paciente
+personas$edad <- safe_age(personas$birth_year, year = 2026)
+claves <- c("gender", "edad", "state")          # lo que alguien de fuera podría saber
+safe_risk(personas, claves, k = 5, sensitive = "diagnoses")
+
+tabla <- safe_suppress(personas, claves, k = 5) # oculta combinaciones raras
+riesgo <- safe_risk(tabla, claves)
+safe_protocol("protocolo.md", informe, riesgo, lang = "es", country = "EC")
 ```
+
+Con tan pocos pacientes ficticios, `safe_suppress()` no deja a nadie y las dos
+últimas líneas se detienen: usa un archivo con más personas.
+
+## Para cualquier país
+
+| | |
+|---|---|
+| Sirve en todas partes | Lista cerrada, códigos de identidad, fechas, edades, riesgo, protocolo, correos, teléfonos internacionales y números que siguen a palabras como «pasaporte» o «historia clínica» (español, inglés, portugués y francés) |
+| Documentos incluidos | Argentina, Brasil, Chile, Ecuador, España, Estados Unidos, Francia, México y Reino Unido |
+| Tu propio documento | `safe_rules(extra = list(safe_rule("HOSPITAL_ID", "HX-[0-9]{5}")))` |
+| Lugares pequeños | `safe_places()` recibe las divisiones y la población de cualquier país; las de Ecuador salen de [pobecu](https://github.com/f-slg/pobecu) |
+| Lista legal en el protocolo | Solo Ecuador (Resolución SPDP-SPD-2026-0055-R). El resto del documento es general |
 
 `safe_policy()` muestra qué se conserva de cada uno de los doce tipos de recurso
 admitidos: pacientes, atenciones, observaciones, diagnósticos, procedimientos,
@@ -53,18 +81,24 @@ vacunas, recetas, alergias, informes, profesionales, organizaciones y lugares.
   `text = "mask"`, una persona debe revisar el resultado.
 - La descripción de los códigos (`Coding.display`) se conserva, con los números
   ocultos. Si tu sistema escribe nombres ahí, se quedarán.
-- Un diagnóstico raro, un lugar pequeño o una fecha todavía pueden señalar a una
-  persona. Ese riesgo aún no se mide.
+- El riesgo se mide solo con los datos que tú eliges, suponiendo que el atacante
+  sabe que la persona está ahí. Olvidar uno da una falsa tranquilidad. No cubre
+  textos, cruces con otras fuentes ni entregas repetidas.
+- `safe_suppress()` protege la tabla que devuelve, **no el archivo NDJSON**. Para
+  compartir los recursos hay que valorar aparte el riesgo que queda.
+- En algunos países, una región entera puede tener poca gente.
 - Quien tenga la clave puede comprobar si una identidad conocida está en los datos.
 - Las referencias con dirección web completa, `urn:uuid` o recursos contenidos
   se quitan.
 
-## Lo que sigue
+## Con qué se comparó
 
-Agrupar lugares pequeños con [pobecu](https://github.com/f-slg/pobecu), medir el
-riesgo con [sdcMicro](https://CRAN.R-project.org/package=sdcMicro) y preparar un
-borrador del protocolo técnico. Para documentos de otros países de América
-Latina, mira [latam-pii](https://github.com/roimerbautista/latam-pii).
+El tamaño de los grupos, el riesgo y la l-diversidad coinciden con
+[sdcMicro](https://CRAN.R-project.org/package=sdcMicro) en 30 tablas al azar;
+para métodos avanzados, usa sdcMicro. Los dígitos verificadores de siete países
+coinciden con [python-stdnum](https://pypi.org/project/python-stdnum/). Para más
+documentos de América Latina, mira
+[latam-pii](https://github.com/roimerbautista/latam-pii).
 
 Otros paquetes de la familia: [fhirbuild](https://github.com/f-slg/fhirbuild),
 [fhircore](https://github.com/f-slg/fhircore),

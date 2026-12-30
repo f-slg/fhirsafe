@@ -32,3 +32,32 @@ test_that("findings give positions and never the value", {
   expect_equal(f$end, c(13L, 26L))
   expect_named(f, c("row", "type", "start", "end"))
 })
+
+test_that("documents of other countries are found by their check digit", {
+  # Made-up numbers; validity agrees with python-stdnum 2.
+  good <- c(BR_CPF = "111.444.777-35", CL_RUT = "12.345.678-5", AR_CUIT = "20-12345678-6", ES_ID = "12345678Z",
+            ES_ID = "X1234567L", GB_NHS = "943 476 5919", MX_CURP = "XEXX010101HNEXXXA4", US_SSN = "219-09-9999",
+            FR_NIR = "1 85 05 78 006 084 91")
+  for (i in seq_along(good)) {
+    expect_equal(safe_text(paste("x", good[[i]], "y")), paste0("x [", names(good)[i], "] y"), info = good[[i]])
+  }
+  # A wrong digit is masked only after an announcing word.
+  expect_equal(safe_text("x 111.444.777-36 y", safe_rules("BR")), "x 111.444.777-36 y")
+  expect_equal(safe_text("CPF 111.444.777-36", safe_rules("BR")), "CPF [BR_CPF]")
+  # Remainder ten is written 9 in Argentina.
+  expect_true(check_cuit("23924340389"))
+})
+
+test_that("any country works through words, prefixes, scripts and own rules", {
+  expect_equal(safe_text("Passport no. AB1234567", safe_rules(character())), "Passport no. [ID]")
+  expect_equal(safe_text("phone 98 7654 3210", safe_rules(character())), "phone [PHONE]")
+  expect_equal(safe_text("+91 98765 43210 / +81 90-1234-5678"), "[PHONE] / [PHONE]")
+  expect_equal(safe_text("\u0967\u096d\u0967\u0966\u0966\u0969\u096a\u0966\u096c\u096b"), "[EC_CI]")
+  own <- safe_rules(extra = list(safe_rule("HOSPITAL_ID", "HX-[0-9]{5}")))
+  expect_equal(safe_text("HX-20431 / 1710034065", own), "[HOSPITAL_ID] / [EC_CI]")
+  expect_equal(safe_text("1710034065", safe_rules("BR")), "1710034065")
+  expect_error(safe_rules("ZZ"), "safe_rule")
+  expect_error(safe_rule("X", "a*"), "empty text")
+  expect_error(safe_rule("X", "("), "valid regular expression")
+  expect_error(safe_rule("minus", "a"), "capital")
+})
