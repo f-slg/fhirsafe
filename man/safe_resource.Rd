@@ -40,7 +40,8 @@ after \code{\link[=safe_text]{safe_text()}}, which does not find names.}
 \item{rules}{Rules from \code{\link[=safe_rules]{safe_rules()}} to find identity numbers.}
 
 \item{max_age}{Birth years that give an age above this one are removed,
-because few people reach it.}
+because few people reach it. Ages above it are removed too, such as
+\code{onsetAge} or an Observation in years.}
 
 \item{today}{Date used to work out the age.}
 

@@ -25,6 +25,42 @@ shown <- function(name) if (name %in% known) name else "(unknown)"
 
 is_number <- function(x) is.character(x) && length(x) == 1L && startsWith(x, mark)
 
+# Lines of an NDJSON file, marked as UTF-8 without converting them, so that any
+# session locale works. `NULL` at the end of the file.
+next_line <- function(con, first = FALSE) {
+  line <- readLines(con, n = 1L, warn = FALSE, encoding = "UTF-8")
+  if (!length(line)) return(NULL)
+  if (first) line <- sub("^\xef\xbb\xbf", "", line, useBytes = TRUE)
+  Encoding(line) <- "UTF-8"
+  line
+}
+
+# Units of time in one year. Codes of UCUM and the usual words.
+per_year <- c(a = 1, year = 1, years = 1, mo = 12, month = 12, months = 12, wk = 52, week = 52,
+              weeks = 52, d = 365, day = 365, days = 365, h = 8760, min = 525600)
+
+# Does this quantity give an age above the limit? Without a known unit, years
+# are supposed, unless `sure` asks for an explicit unit of years.
+too_old <- function(x, max_age, sure = FALSE) {
+  if (!is.list(x) || is.null(names(x)) || !is.character(x[["value"]]) || length(x[["value"]]) != 1L) return(FALSE)
+  value <- suppressWarnings(as.numeric(sub(mark, "", x[["value"]], fixed = TRUE)))
+  units <- unlist(lapply(x[c("code", "unit")], function(u) if (is.character(u) && length(u) == 1L) tolower(u)))
+  known <- per_year[units[units %in% names(per_year)]]
+  if (sure && !(length(known) && known[[1L]] == 1)) return(FALSE)
+  years <- value / if (length(known)) known[[1L]] else 1
+  above <- identical(x[["comparator"]], ">") || identical(x[["comparator"]], ">=")
+  !is.na(years) && (years > max_age || (above && years >= max_age))
+}
+
+# Elements that give the age of a person.
+hides_age <- function(name, x, max_age) {
+  if (name %in% c("onsetAge", "abatementAge", "performedAge")) return(too_old(x, max_age))
+  if (name %in% c("onsetRange", "abatementRange", "performedRange")) {
+    return(is.list(x) && (too_old(x[["low"]], max_age) || too_old(x[["high"]], max_age)))
+  }
+  name == "valueQuantity" && too_old(x, max_age, sure = TRUE)
+}
+
 coarsen_date <- function(x, dates) {
   switch(dates, keep = x, month = substr(x, 1L, 7L), year = substr(x, 1L, 4L))
 }
@@ -39,6 +75,10 @@ safe_reference <- function(x, key, ctx, path) {
 
 clean <- function(x, name, path, key, opt, ctx, parent = "") {
   if (is.null(x)) return(NULL)
+  if (hides_age(name, x, opt$max_age)) {
+    ctx$drop(path)
+    return(NULL)
+  }
   if (is.list(x)) {
     if (is.null(names(x))) {
       out <- lapply(x, clean, name = name, path = path, key = key, opt = opt, ctx = ctx, parent = parent)
@@ -125,11 +165,13 @@ safe_list <- function(x, key, opt, ctx) {
   }
   if (anyDuplicated(names(x))) stop(type, " repeats an element.", call. = FALSE)
   out <- list(resourceType = type)
-  if (!is.null(x$id)) {
-    if (!is.character(x$id) || !grepl("^[A-Za-z0-9.-]{1,64}$", x$id)) {
+  # `x$id` would also match `identifier`.
+  id <- x[["id"]]
+  if (!is.null(id)) {
+    if (!is.character(id) || length(id) != 1L || !grepl("^[A-Za-z0-9.-]{1,64}$", id)) {
       stop(type, " has an invalid id.", call. = FALSE)
     }
-    out$id <- safe_id(type, x$id, key)
+    out$id <- safe_id(type, id, key)
   }
   for (name in setdiff(names(x), c("resourceType", "id"))) {
     path <- paste0(type, ".", shown(name))
@@ -190,7 +232,8 @@ check_options <- function(dates, text, rules, max_age, today) {
 #'   after [safe_text()], which does not find names.
 #' @param rules Rules from [safe_rules()] to find identity numbers.
 #' @param max_age Birth years that give an age above this one are removed,
-#'   because few people reach it.
+#'   because few people reach it. Ages above it are removed too, such as
+#'   `onsetAge` or an Observation in years.
 #' @param today Date used to work out the age.
 #' @return `safe_resource()` gives a JSON string, with the report in the
 #'   attribute `"report"`. `safe_ndjson()` gives the report invisibly: a data
@@ -252,7 +295,7 @@ safe_ndjson <- function(input, output, key, dates = "month", text = "remove",
   if (!file.exists(input)) stop("`input` does not exist.", call. = FALSE)
   if (file.exists(output)) stop("`output` already exists; it is not replaced.", call. = FALSE)
   part <- tempfile("fhirsafe-", tmpdir = dirname(output))
-  from <- file(input, "r", encoding = "UTF-8")
+  from <- file(input, "r")
   to <- file(part, "wb")
   done <- FALSE
   on.exit({
@@ -261,10 +304,12 @@ safe_ndjson <- function(input, output, key, dates = "month", text = "remove",
     unlink(part)
   })
   ctx <- new_context()
-  n <- 0L
-  while (length(line <- readLines(from, n = 1L, warn = FALSE))) {
+  n <- resources <- 0L
+  while (!is.null(line <- next_line(from, first = n == 0L))) {
     n <- n + 1L
+    if (!validUTF8(line)) stop("Line ", n, " is not UTF-8.", call. = FALSE)
     if (!nzchar(trimws(line))) next
+    resources <- resources + 1L
     res <- tryCatch(write_json(safe_list(parse_json(line, "It"), key, opt, ctx)),
                     error = function(e) stop("Line ", n, ": ", conditionMessage(e), call. = FALSE))
     writeLines(enc2utf8(res), to, sep = "\n", useBytes = TRUE)
@@ -272,5 +317,5 @@ safe_ndjson <- function(input, output, key, dates = "month", text = "remove",
   close(to)
   done <- TRUE
   if (!file.rename(part, output)) stop("Could not write `output`.", call. = FALSE)
-  invisible(report(ctx, opt, n))
+  invisible(report(ctx, opt, resources))
 }

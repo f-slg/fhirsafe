@@ -18,18 +18,18 @@ safe_people <- function(file) {
   if (!file.exists(file)) stop("`file` does not exist.", call. = FALSE)
   one <- function(x) if (is.null(x)) NA_character_ else as.character(x)
   people <- events <- codes <- list()
-  con <- file(file, "r", encoding = "UTF-8")
+  con <- file(file, "r")
   on.exit(close(con))
   n <- 0L
-  while (length(line <- readLines(con, n = 1L, warn = FALSE))) {
+  while (!is.null(line <- next_line(con, first = n == 0L))) {
     n <- n + 1L
     if (!nzchar(trimws(line))) next
     r <- parse_json(line, paste("Line", n))
     if (identical(r$resourceType, "Patient")) {
-      if (is.null(r$id)) stop("Line ", n, ": a Patient has no id.", call. = FALSE)
+      if (is.null(r[["id"]])) stop("Line ", n, ": a Patient has no id.", call. = FALSE)
       dead <- !is.null(r$deceasedDateTime) || isTRUE(r$deceasedBoolean)
       people[[length(people) + 1L]] <- data.frame(
-        patient = paste0("Patient/", r$id), gender = one(r$gender),
+        patient = paste0("Patient/", r[["id"]]), gender = one(r$gender),
         birth_year = suppressWarnings(as.integer(substr(one(r$birthDate), 1L, 4L))),
         state = if (length(r$address)) one(r$address[[1L]]$state) else NA_character_, deceased = dead)
       next

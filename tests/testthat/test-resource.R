@@ -111,3 +111,54 @@ test_that("a failing file leaves no output and an existing file is not replaced"
   expect_error(safe_ndjson(input, output, key), "already exists")
   expect_equal(readLines(output), "previo")
 })
+
+test_that("ages above the limit are removed wherever they are written", {
+  age <- function(el, x, type = "Condition", ...) {
+    json <- sprintf('{"resourceType":"%s","id":"a","%s":%s}', type, el, x)
+    back(safe_resource(json, key, ...))[[el]]
+  }
+  for (el in c("onsetAge", "abatementAge")) {
+    expect_null(age(el, '{"value":97,"unit":"years","code":"a"}'))
+    expect_null(age(el, '{"value":97}'))
+    expect_null(age(el, '{"value":1164,"code":"mo"}'))
+    expect_null(age(el, '{"value":89,"comparator":">","code":"a"}'))
+    expect_equal(age(el, '{"value":89,"code":"a"}')$value, 89L)
+    expect_equal(age(el, '{"value":120,"code":"d"}')$value, 120L)
+  }
+  expect_null(age("performedAge", '{"value":97,"code":"a"}', "Procedure"))
+  expect_null(age("onsetRange", '{"low":{"value":85,"code":"a"},"high":{"value":95,"code":"a"}}'))
+  expect_equal(age("onsetRange", '{"low":{"value":5},"high":{"value":9}}')$high$value, 9L)
+  expect_null(age("valueQuantity", '{"value":97,"unit":"years"}', "Observation"))
+  expect_equal(age("valueQuantity", '{"value":97,"unit":"kg"}', "Observation")$value, 97L)
+  expect_equal(age("onsetAge", '{"value":97,"code":"a"}', max_age = Inf)$value, 97L)
+  r <- safe_resource('{"resourceType":"Condition","onsetAge":{"value":97,"code":"a"}}', key)
+  expect_equal(attr(r, "report")$path, "Condition.onsetAge")
+})
+
+test_that("a resource without id is accepted although it has an identifier", {
+  r <- back(safe_resource('{"resourceType":"Patient","identifier":[{"value":"1"}],"gender":"male"}', key))
+  expect_equal(r, list(resourceType = "Patient", gender = "male"))
+})
+
+test_that("files are read in any locale, with a byte order mark and blank lines", {
+  input <- tempfile()
+  output <- tempfile()
+  old <- Sys.getlocale("LC_CTYPE")
+  on.exit({
+    Sys.setlocale("LC_CTYPE", old)
+    unlink(c(input, output))
+  })
+  line <- '{"resourceType":"Condition","code":{"coding":[{"code":"J18","display":"Neumon\u00eda"}]}}'
+  writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw(enc2utf8(line)), charToRaw("\n\n\n"),
+             charToRaw('{"resourceType":"Patient","id":"p"}\n')), input)
+  Sys.setlocale("LC_CTYPE", "C")
+  rep <- safe_ndjson(input, output, key)
+  people <- safe_people(output)
+  Sys.setlocale("LC_CTYPE", old)
+  expect_equal(attr(rep, "settings")$resources, 2L)
+  expect_equal(nrow(people), 1L)
+  out <- readLines(output, encoding = "UTF-8")
+  expect_equal(back(out[1])$code$coding[[1]]$display, "Neumon\u00eda")
+  writeBin(c(charToRaw('{"resourceType":"Patient","id":"'), as.raw(0xf1), charToRaw('"}\n')), input)
+  expect_error(safe_ndjson(input, tempfile(), key), "Line 1 is not UTF-8")
+})
