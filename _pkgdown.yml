@@ -11,7 +11,7 @@ home:
   title: "fhirsafe: protege los datos personales de recursos FHIR en R"
   description: >
     Quita los datos personales de recursos HL7 FHIR R4, cambia cada identidad
-    por un código secreto y oculta cédulas y teléfonos en los textos.
+    por un código secreto y mide el riesgo de reconocer a alguien. Para cualquier país.
   sidebar:
     structure: [links, license, authors]
   links:
@@ -38,4 +38,8 @@ reference:
 - title: Clave y códigos de identidad
   contents: [safe_key, safe_id]
 - title: Textos y cédulas
-  contents: [safe_text, safe_detect, safe_is_cedula]
+  contents: [safe_text, safe_detect, safe_rules, safe_is_cedula]
+- title: Medir y reducir el riesgo
+  contents: [safe_people, safe_risk, safe_suppress, safe_age, safe_places]
+- title: Protocolo técnico
+  contents: safe_protocol

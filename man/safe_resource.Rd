@@ -5,9 +5,26 @@
 \alias{safe_ndjson}
 \title{Pseudonymize FHIR R4 resources}
 \usage{
-safe_resource(json, key, dates = "month", text = "remove")
+safe_resource(
+  json,
+  key,
+  dates = "month",
+  text = "remove",
+  rules = safe_rules(),
+  max_age = 89,
+  today = Sys.Date()
+)
 
-safe_ndjson(input, output, key, dates = "month", text = "remove")
+safe_ndjson(
+  input,
+  output,
+  key,
+  dates = "month",
+  text = "remove",
+  rules = safe_rules(),
+  max_age = 89,
+  today = Sys.Date()
+)
 }
 \arguments{
 \item{json}{One resource, as a JSON string.}
@@ -19,6 +36,13 @@ leaves them as they are.}
 
 \item{text}{\code{"remove"} (default) deletes written text; \code{"mask"} keeps it
 after \code{\link[=safe_text]{safe_text()}}, which does not find names.}
+
+\item{rules}{Rules from \code{\link[=safe_rules]{safe_rules()}} to find identity numbers.}
+
+\item{max_age}{Birth years that give an age above this one are removed,
+because few people reach it.}
+
+\item{today}{Date used to work out the age.}
 
 \item{input}{Path of the source NDJSON file.}
 
@@ -39,7 +63,8 @@ newline-delimited JSON file, one resource per line, and writes a new file.
 Only the elements in \code{\link[=safe_policy]{safe_policy()}} are kept: names, identifiers,
 telephones, photographs, contacts, narrative, extensions, contained
 resources and any unknown element are removed. Of an address, only state and
-country stay. Ids and local references become keyed pseudonyms, so links
+country stay (if your country has states with few people, see
+\code{\link[=safe_places]{safe_places()}}). Ids and local references become keyed pseudonyms, so links
 between resources still work. Birth dates are reduced to the year.
 
 The result is \strong{pseudonymized, not anonymous}: rare diagnoses, dates and

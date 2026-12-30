@@ -1,21 +1,22 @@
 Package: fhirsafe
 Type: Package
-Title: Pseudonymize FHIR Resources Before Analysis
-Version: 0.0.0.9000
+Title: Pseudonymize FHIR Resources and Measure Re-Identification Risk
+Version: 0.1.0.9000
 Authors@R: person("Ronald Fabricio", "Salas Guerrero",
     email = "fabriciosalasguerrero@gmail.com",
     role = c("aut", "cre", "cph"),
     comment = c(ORCID = "0000-0001-5077-1522"))
-Description: Prepares HL7 FHIR R4 resources for secondary use. Keeps only an
-    explicit list of elements, replaces resource identities with keyed
-    pseudonyms so that references still link, coarsens dates, and masks
-    Ecuadorian identity numbers, telephone numbers and e-mail addresses in
-    text. Unknown elements are removed and reported. Output is pseudonymized,
-    not certified as anonymous, and requires human review.
+Description: Prepares HL7 FHIR R4 resources for secondary use in any country.
+    Keeps only an explicit list of elements, replaces resource identities with
+    keyed pseudonyms so that references still link, coarsens dates, and masks
+    e-mail addresses, telephone numbers and national identity numbers in text.
+    Measures re-identification risk with k-anonymity and l-diversity, groups
+    ages and places, suppresses rare combinations and drafts a technical
+    protocol. Output is not certified as anonymous and requires human review.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.1.0)
-Imports: jsonlite, openssl
+Imports: jsonlite, openssl, utils
 Suggests: testthat (>= 3.0.0)
 Config/testthat/edition: 3
 URL: https://github.com/f-slg/fhirsafe, https://f-slg.github.io/fhirsafe/
