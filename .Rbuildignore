@@ -1,0 +1,7 @@
+^\.github$
+^LICENSE\.md$
+^README\.md$
+^README\.es\.md$
+^SECURITY\.md$
+^\.gitignore$
+^data-raw$
