@@ -2,7 +2,7 @@
 
 **Pseudonymize HL7® FHIR® R4 resources in R before analysing or sharing them.**
 
-[Español](README.es.md)
+[Español](README.es.md) · [Website (Spanish)](https://f-slg.github.io/fhirsafe/)
 
 > **Development version, not on CRAN.** Tested only with fictitious data. The
 > output is pseudonymized, **not anonymous**, and does not by itself meet any

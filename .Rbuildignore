@@ -5,3 +5,7 @@
 ^SECURITY\.md$
 ^\.gitignore$
 ^data-raw$
+^_pkgdown\.yml$
+^docs$
+^index\.md$
+^pkgdown$

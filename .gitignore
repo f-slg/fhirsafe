@@ -6,3 +6,5 @@
 *.tar.gz
 .env
 *.key
+docs/
+index.md

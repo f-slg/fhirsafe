@@ -2,7 +2,7 @@
 
 **Protege los datos personales de recursos HL7® FHIR® R4 en R antes de analizarlos o compartirlos.**
 
-[English](README.md)
+[English](README.md) · [Página web](https://f-slg.github.io/fhirsafe/)
 
 > **Versión en desarrollo; no está en CRAN.** Se ha probado solo con datos
 > ficticios. El resultado queda seudonimizado, **no anónimo**, y por sí solo no

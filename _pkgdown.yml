@@ -1,0 +1,41 @@
+url: https://f-slg.github.io/fhirsafe/
+lang: es
+
+template:
+  bootstrap: 5
+  bslib:
+    primary: "#3B6B1E"
+    link-color: "#2F5718"
+
+home:
+  title: "fhirsafe: protege los datos personales de recursos FHIR en R"
+  description: >
+    Quita los datos personales de recursos HL7 FHIR R4, cambia cada identidad
+    por un código secreto y oculta cédulas y teléfonos en los textos.
+  sidebar:
+    structure: [links, license, authors]
+  links:
+  - text: Los libros y la familia de paquetes
+    href: https://libros.zadorex.tech/
+
+navbar:
+  bg: primary
+  type: dark
+  structure:
+    left: [reference, news]
+    right: [english, search, github]
+  components:
+    reference:
+      text: Funciones
+      href: reference/index.html
+    english:
+      text: English
+      href: https://github.com/f-slg/fhirsafe#readme
+
+reference:
+- title: Proteger recursos FHIR
+  contents: [safe_resource, safe_ndjson, safe_policy]
+- title: Clave y códigos de identidad
+  contents: [safe_key, safe_id]
+- title: Textos y cédulas
+  contents: [safe_text, safe_detect, safe_is_cedula]
