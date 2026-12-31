@@ -39,9 +39,11 @@ after \code{\link[=safe_text]{safe_text()}}, which does not find names.}
 
 \item{rules}{Rules from \code{\link[=safe_rules]{safe_rules()}} to find identity numbers.}
 
-\item{max_age}{Birth years that give an age above this one are removed,
-because few people reach it. Ages above it are removed too, such as
-\code{onsetAge} or an Observation in years.}
+\item{max_age}{Remove birth years and ages above this limit. For
+Observation \code{valueQuantity} and \code{valueRange}, including components,
+this applies to values explicitly expressed in years. Either endpoint
+above the limit in years removes the whole range. A laboratory range
+in other units is retained.}
 
 \item{today}{Date used to work out the age.}
 
@@ -66,7 +68,16 @@ telephones, photographs, contacts, narrative, extensions, contained
 resources and any unknown element are removed. Of an address, only state and
 country stay (if your country has states with few people, see
 \code{\link[=safe_places]{safe_places()}}). Ids and local references become keyed pseudonyms, so links
-between resources still work. Birth dates are reduced to the year.
+between resources still work. An explicit \code{Reference.type} must agree
+with the local target. A resource name or the corresponding HL7
+StructureDefinition URL (HTTP or HTTPS) is accepted. A contradictory
+link and its type are removed. Reference displays are removed even without
+a literal link. Terminology displays in \code{coding} and \code{Encounter.class}
+are masked and kept. Birth dates are reduced to the year.
+
+Repeated JSON names at any depth, NUL, the reserved U+0001 character,
+unpaired UTF-16 surrogate escapes and invalid UTF-8 in NDJSON stop
+processing. An error leaves no partial output file.
 
 The result is \strong{pseudonymized, not anonymous}: rare diagnoses, dates and
 places can still single out a person. Check the risk and the applicable law

@@ -140,6 +140,82 @@ test_that("a resource without id is accepted although it has an identifier", {
   expect_equal(r, list(resourceType = "Patient", gender = "male"))
 })
 
+test_that("only explicit years trigger age removal from observation ranges", {
+  range <- function(bounds, ...) {
+    j <- sprintf('{"resourceType":"Observation","valueRange":{%s}}', bounds)
+    back(safe_resource(j, key, ...))$valueRange
+  }
+  expect_null(range('"low":{"value":94,"code":"a"}'))
+  expect_null(range('"low":{"value":80,"unit":"year"},"high":{"value":91,"unit":"years"}'))
+  expect_null(range('"high":{"value":90,"unit":"a\\u00f1os"}'))
+  expect_equal(range('"high":{"value":89,"code":"a"}')$high$value, 89L)
+  expect_equal(range('"high":{"value":99,"code":"a"}', max_age = Inf)$high$value, 99L)
+  for (bound in c('"high":{"value":96}', '"high":{"value":96,"code":"A"}',
+                  '"high":{"value":96,"unit":"mg/dL"}', '"high":{"value":96,"code":"kg"}')) {
+    expect_equal(range(bound)$high$value, 96L)
+  }
+  j <- paste0('{"resourceType":"Observation","component":[',
+              '{"valueRange":{"high":{"value":92,"code":"a"}}},',
+              '{"valueRange":{"high":{"value":98.00,"unit":"mg/dL"}}}]}')
+  result <- safe_resource(j, key)
+  expect_identical(attr(result, "report")$path, "Observation.component.valueRange")
+  expect_length(back(result)$component, 1L)
+  expect_match(result, '"value":98.00', fixed = TRUE)
+})
+
+test_that("a local link requires agreement with its declared target type", {
+  subject <- function(fields) {
+    j <- sprintf('{"resourceType":"Observation","subject":{%s}}', fields)
+    back(safe_resource(j, key))$subject
+  }
+  for (type in c("Patient", "http://hl7.org/fhir/StructureDefinition/Patient",
+                 "https://hl7.org/fhir/StructureDefinition/Patient")) {
+    link <- subject(sprintf('"reference":"Patient/p/_history/2","type":"%s"', type))
+    expect_identical(link$type, type)
+    expect_equal(link$reference, paste0("Patient/", safe_id("Patient", "p", key)))
+  }
+  for (bad in c('"Device"', '"https://hl7.org/fhir/StructureDefinition/Device"',
+                '"http://hl7xorg/fhir/StructureDefinition/Patient"', 'null', '1', '["Patient"]')) {
+    expect_null(subject(sprintf('"type":%s,"reference":"Patient/p"', bad)))
+  }
+  expect_null(subject('"display":"Demo","type":"Patient"'))
+  expect_null(subject('"type":"Patient"'))
+  expect_null(subject('"type":"Patient","identifier":{"value":"DEMO"}'))
+  expect_null(subject('"type":"Patient","reference":"https://example.invalid/Patient/p"'))
+  j <- paste0('{"resourceType":"Encounter","participant":[{"type":[{"coding":[{"code":"REF"}]}],',
+              '"individual":{"reference":"Practitioner/p","type":"Patient"}}]}')
+  result <- safe_resource(j, key)
+  person <- back(result)$participant[[1]]
+  expect_null(person$individual)
+  expect_identical(person$type[[1]]$coding[[1]]$code, "REF")
+  expect_setequal(attr(result, "report")$path,
+                  c("Encounter.participant.individual.reference", "Encounter.participant.individual.type"))
+})
+
+test_that("Unicode escapes preserve complete pairs and reject isolated halves", {
+  note <- function(s) sprintf('{"resourceType":"Observation","valueString":"%s"}', s)
+  for (bad in c("\\uD800", "\\udfff", "\\ud800\\u0041", "\\uDC00\\uD800",
+                "\\ud800\\\\uDC00", "\\uD83D\\uDE00\\uD800", "\\u0001", "\\u0000")) {
+    expect_error(safe_resource(note(bad), key, text = "mask"), "JSON")
+  }
+  expect_error(safe_resource('{"resourceType":"Patient","\\udfff":1}', key), "JSON")
+  pair <- safe_resource(note("\\uD83d\\ude00"), key, text = "mask")
+  expect_identical(back(pair)$valueString, intToUtf8(0x1f600))
+  literal <- safe_resource(note("\\\\uD800 \\\\u0001"), key, text = "mask")
+  expect_identical(back(literal)$valueString, "\\uD800 \\u0001")
+
+  input <- tempfile()
+  output <- tempfile()
+  on.exit(unlink(c(input, output)))
+  writeLines(c('{"resourceType":"Patient","id":"p"}', note("private\\uD800")), input)
+  for (read in list(function() safe_ndjson(input, output, key), function() safe_people(input))) {
+    err <- tryCatch(read(), error = conditionMessage)
+    expect_match(err, "Line 2")
+    expect_no_match(err, "private")
+  }
+  expect_false(file.exists(output))
+})
+
 test_that("files are read in any locale, with a byte order mark and blank lines", {
   input <- tempfile()
   output <- tempfile()
@@ -161,4 +237,74 @@ test_that("files are read in any locale, with a byte order mark and blank lines"
   expect_equal(back(out[1])$code$coding[[1]]$display, "Neumon\u00eda")
   writeBin(c(charToRaw('{"resourceType":"Patient","id":"'), as.raw(0xf1), charToRaw('"}\n')), input)
   expect_error(safe_ndjson(input, tempfile(), key), "Line 1 is not UTF-8")
+})
+
+test_that("display-only and logical references cannot carry names into the output", {
+  j <- paste0('{"resourceType":"Observation","subject":{"display":"Nombre Ficticio"},',
+              '"performer":[{"identifier":{"value":"DEMO"},"display":"Nombre Ficticio"},',
+              '{"reference":"Practitioner/p","display":"Nombre Ficticio"}]}')
+  for (mode in c("remove", "mask")) {
+    r <- safe_resource(j, key, text = mode)
+    expect_no_match(r, "Nombre Ficticio")
+    expect_null(back(r)$subject)
+    expect_equal(back(r)$performer, list(list(reference = paste0("Practitioner/", safe_id("Practitioner", "p", key)))))
+    report <- attr(r, "report")
+    expect_equal(report$n[report$path == "Observation.performer.display"], 2L)
+    expect_true("Observation.subject.display" %in% report$path)
+  }
+  code <- '{"resourceType":"Encounter","class":{"code":"AMB","display":"Ambulatory"}}'
+  expect_equal(back(safe_resource(code, key))$class$display, "Ambulatory")
+})
+
+test_that("malformed references cannot silently become local links", {
+  for (bad in c('"Patient/p/_history/"', '"Patient/p/_history/v/extra"',
+                '"Patient/p/_history/1?x"', '"Patient/p/_history/a#b"',
+                paste0('"Patient/p/_history/', strrep("x", 65), '"'), 'true', '12345',
+                '["Patient/p"]', '{"code":"ABC"}')) {
+    j <- sprintf('{"resourceType":"Observation","subject":{"reference":%s}}', bad)
+    out <- safe_resource(j, key)
+    expect_null(back(out)$subject, info = bad)
+    expect_equal(attr(out, "report")$path, "Observation.subject.reference")
+  }
+})
+
+test_that("ambiguous or truncated identifiers fail before linking or writing", {
+  expect_error(safe_resource('{"resourceTypeSuffix":"Patient","id":"p"}', key), "resourceType")
+  dup <- paste0('{"resourceType":"Observation","performer":[{"reference":"Practitioner/A",',
+                '"ref\\u0065rence":"Practitioner/B"}]}')
+  expect_error(safe_resource(dup, key), "repeats")
+  expect_error(safe_resource('{"resourceType":"Patient","id":"p\\u0000suffix"}', key), "JSON")
+  expect_error(safe_resource('{"resourceType":"Patient","id":"p","i\\u0000d":"x"}', key), "JSON")
+  # In an ordinary string the escaped backslash is literal.
+  literal <- '{"resourceType":"Observation","valueString":"\\\\u0000"}'
+  expect_equal(back(safe_resource(literal, key, text = "mask"))$valueString, "\\u0000")
+
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE))
+  input <- file.path(dir, "in.ndjson")
+  output <- file.path(dir, "out.ndjson")
+  one <- '{"resourceType":"Patient","id":"p"}'
+  for (bad in list(charToRaw(dup), c(charToRaw(one), as.raw(0L), charToRaw("secret")))) {
+    writeBin(c(charToRaw(paste0(one, "\n")), bad), input)
+    for (read in list(function() safe_ndjson(input, output, key), function() safe_people(input))) {
+      err <- tryCatch(read(), error = conditionMessage)
+      expect_match(err, "Line 2")
+      expect_no_match(err, "secret|Practitioner")
+    }
+    expect_equal(list.files(dir), "in.ndjson")
+  }
+})
+
+test_that("NDJSON handles split UTF-8, long lines, CRLF and missing final newline", {
+  input <- tempfile()
+  output <- tempfile()
+  on.exit(unlink(c(input, output)))
+  head <- '{"resourceType":"Patient","id":"p","name":[{"family":"'
+  first <- paste0(head, strrep("A", 65535L - nchar(head)), "\u00e1", strrep("B", 70000L), '"}]}')
+  last <- '{"resourceType":"Patient","id":"q"}'
+  writeBin(charToRaw(enc2utf8(paste(first, "", last, sep = "\r\n"))), input)
+  out <- safe_ndjson(input, output, key)
+  expect_identical(attr(out, "settings")$resources, 2L)
+  expect_identical(nrow(safe_people(output)), 2L)
 })
