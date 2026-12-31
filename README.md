@@ -6,7 +6,7 @@
 
 > **Do not use this package with real data.** This is development version
 > 0.1.0.9000. It is not on CRAN and has only been tested with fictitious data. An
-> audit found five serious failures, already corrected on this branch, but **there are
+> audit found five serious failures, already corrected, but **there are
 > still cases in which a name, a number or an age gets out without a warning**. Read
 > [Known failures](#known-failures) and [which revision to install](#installation).
 > The result is pseudonymized, **not anonymous**, and does not by itself meet any law.
@@ -250,26 +250,15 @@ values before deciding.
 You need **R 4.1.0 or later**. Dependencies: `jsonlite`, `openssl` and `utils`
 (the last one comes with R). `testthat` is needed only for the tests.
 
-<!-- UPDATE ON PUBLICATION: when commit b85bc2525c72bc9c5100ae36e910baf34332b519 is on GitHub,
-     replace this notice with:
-     remotes::install_github("f-slg/fhirsafe@b85bc2525c72bc9c5100ae36e910baf34332b519", upgrade = "never") -->
-
-> **The corrections are not on GitHub yet** (31 December 2026). This document describes the
-> local commit `b85bc25`. Revision `4be6c08` and the `main` branch on GitHub are older: **they
-> keep the five serious failures**. Do not install them expecting what is explained here.
-> fhirstack also pins `4be6c08`.
-
-In the meantime, install from the folder that contains this version of the code:
-
-```sh
-R CMD INSTALL fhirsafe
-```
-
-You need the dependencies first:
+Install the revision that this document describes. `remotes` also installs the dependencies:
 
 ```r
-install.packages(c("jsonlite", "openssl"))
+install.packages("remotes")   # only once
+remotes::install_github("f-slg/fhirsafe@3b96ffb74c72e06a7007a0094244c9ce28fc7817", upgrade = "never")
 ```
+
+> **Do not install revisions from before 31 December 2026**, such as `4be6c08`:
+> they have the five serious failures.
 
 | System | What may be needed |
 |---|---|
@@ -1088,7 +1077,7 @@ To report a vulnerability, follow [SECURITY.md](SECURITY.md). Use only fictitiou
 
 | | |
 |---|---|
-| Version | 0.1.0.9000, in development (code of commit `b85bc25`, not published yet) |
+| Version | 0.1.0.9000, in development (code of commit `3b96ffb`) |
 | CRAN | Not there |
 | Use with real data | Not recommended |
 | Tests | `testthat`, with fictitious data |

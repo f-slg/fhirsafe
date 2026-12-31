@@ -5,7 +5,7 @@
 This document is in `evidence/` and not in `docs/` because pkgdown uses `docs/` to
 generate the website, and `.gitignore` excludes that folder.
 
-Revision described: `b85bc2525c72bc9c5100ae36e910baf34332b519` (0.1.0.9000), local and not yet published
+Revision described: `b85bc2525c72bc9c5100ae36e910baf34332b519` (0.1.0.9000), with the same code as `3b96ffb`, published on `main`
 on 31 December 2026. The audit was made on the previous one,
 `4be6c083b078629d7af7fabc54b183741c96a78d`.
 

@@ -6,7 +6,7 @@
 
 > **No uses este paquete con datos reales.** Es la versión de desarrollo
 > 0.1.0.9000, no está en CRAN y solo se ha probado con datos ficticios. Una
-> auditoría encontró cinco fallos graves, ya corregidos en esta rama, pero **quedan
+> auditoría encontró cinco fallos graves, ya corregidos, pero **quedan
 > casos en los que un nombre, un número o una edad salen sin aviso**. Lee
 > [Fallos conocidos](#fallos-conocidos) y [qué revisión instalar](#instalación).
 > El resultado está seudonimizado, **no es anónimo**, y por sí solo no cumple ninguna ley.
@@ -251,26 +251,15 @@ antes de decidir.
 Necesitas **R 4.1.0 o posterior**. Dependencias: `jsonlite`, `openssl` y `utils`
 (esta última viene con R). `testthat` solo hace falta para las pruebas.
 
-<!-- ACTUALIZAR AL PUBLICAR: cuando el commit b85bc2525c72bc9c5100ae36e910baf34332b519 esté en GitHub,
-     sustituye este aviso por:
-     remotes::install_github("f-slg/fhirsafe@b85bc2525c72bc9c5100ae36e910baf34332b519", upgrade = "never") -->
-
-> **Los arreglos aún no están en GitHub** (31 de diciembre de 2026). Este documento describe
-> el commit local `b85bc25`. La revisión `4be6c08` y la rama `main` de GitHub son
-> anteriores: **conservan los cinco fallos graves**. No las instales esperando lo que se
-> explica aquí. fhirstack también fija `4be6c08`.
-
-Mientras tanto, instala desde la carpeta que contiene esta versión del código:
-
-```sh
-R CMD INSTALL fhirsafe
-```
-
-Antes necesitas las dependencias:
+Instala la revisión que describe este documento. `remotes` instala también las dependencias:
 
 ```r
-install.packages(c("jsonlite", "openssl"))
+install.packages("remotes")   # una sola vez
+remotes::install_github("f-slg/fhirsafe@3b96ffb74c72e06a7007a0094244c9ce28fc7817", upgrade = "never")
 ```
+
+> **No instales revisiones anteriores al 31 de diciembre de 2026**, como `4be6c08`:
+> tienen los cinco fallos graves.
 
 | Sistema | Qué puede hacer falta |
 |---|---|
@@ -1092,7 +1081,7 @@ Para informar de una vulnerabilidad, sigue [SECURITY.md](SECURITY.md). Usa solo 
 
 | | |
 |---|---|
-| Versión | 0.1.0.9000, en desarrollo (código del commit `b85bc25`, aún no publicado) |
+| Versión | 0.1.0.9000, en desarrollo (código del commit `3b96ffb`) |
 | CRAN | No está |
 | Uso con datos reales | No recomendado |
 | Pruebas | `testthat`, con datos ficticios |
