@@ -308,3 +308,62 @@ test_that("NDJSON handles split UTF-8, long lines, CRLF and missing final newlin
   expect_identical(attr(out, "settings")$resources, 2L)
   expect_identical(nrow(safe_people(output)), 2L)
 })
+
+test_that("a date in another format does not leave with its day", {
+  for (bad in c("14/03/2026", "20260314", "2026-3-14", "March 14", "14-03-2026")) {
+    for (el in c("effectiveDateTime", "valueDateTime")) {
+      r <- safe_resource(sprintf('{"resourceType":"Observation","%s":"%s"}', el, bad), key)
+      expect_equal(back(r), list(resourceType = "Observation"), info = paste(el, bad))
+      expect_equal(attr(r, "report")$path, paste0("Observation.", el))
+    }
+    r <- safe_resource(sprintf('{"resourceType":"Encounter","period":{"start":"%s"}}', bad), key, dates = "keep")
+    expect_null(back(r)$period)
+  }
+})
+
+test_that("names do not pass as codes, lots, versions, units or places", {
+  gone <- c(
+    '"gender":"JuanaPerez"' = "Patient", '"gender":"Juana\\u00a0Perez"' = "Patient",
+    '"gender":991234567' = "Patient", '"active":"JuanaPerez"' = "Patient",
+    '"address":[{"state":"Calle Juana 1234"}]' = "Patient",
+    '"status":"JuanaPerez"' = "Observation", '"lotNumber":"JuanaPerez"' = "Immunization",
+    '"valueQuantity":{"unit":"Juana Perez"}' = "Observation",
+    '"code":{"coding":[{"version":"JuanaPerez"}]}' = "Observation",
+    '"code":{"coding":[{"system":"JuanaPerez"}]}' = "Observation",
+    '"subject":{"reference":"JuanaPerez/1"}' = "Observation",
+    '"dosageInstruction":[{"timing":{"repeat":{"dayOfWeek":["JuanaPerez"]}}}]' = "MedicationRequest")
+  for (i in seq_along(gone)) {
+    r <- safe_resource(sprintf('{"resourceType":"%s",%s}', gone[[i]], names(gone)[i]), key)
+    expect_no_match(r, "Juana|991234567", info = names(gone)[i])
+    expect_equal(attr(r, "report")$action, "removed", info = names(gone)[i])
+  }
+  expect_equal(back(safe_resource('{"resourceType":"Immunization","lotNumber":"AB-1234"}', key))$lotNumber, "AB-1234")
+  r <- safe_resource('{"resourceType":"Observation","valueQuantity":{"value":1,"unit":"JuanaPerez"}}', key)
+  expect_equal(attr(r, "report")$action, "review")
+})
+
+test_that("removed text does not return inside another type of value", {
+  for (el in c('"conclusion":{"unit":"Juana Perez, cancer"}', '"conclusion":["Juana Perez"]', '"conclusion":123456')) {
+    r <- safe_resource(sprintf('{"resourceType":"DiagnosticReport",%s}', el), key)
+    expect_equal(back(r), list(resourceType = "DiagnosticReport"), info = el)
+    expect_gt(nrow(attr(r, "report")), 0L)
+  }
+  for (el in c('"note":[{"text":{"text":123456}}]', '"note":[{"text":123456}]', '"note":[123456]',
+               '"valueString":1710034065', '"valueString":{"value":1710034065}', '"valueString":true')) {
+    for (text in c("remove", "mask")) {
+      r <- safe_resource(sprintf('{"resourceType":"Observation",%s}', el), key, text = text)
+      expect_equal(back(r), list(resourceType = "Observation"), info = el)
+    }
+  }
+})
+
+test_that("identity numbers are reviewed however the number is written", {
+  for (n in c("1710034065", "1710034065.0", "1.710034065e9", "-1710034065", "912345675")) {
+    r <- safe_resource(sprintf('{"resourceType":"Observation","valueQuantity":{"value":%s}}', n), key)
+    expect_equal(attr(r, "report")$action, "review", info = n)
+  }
+  for (unit in c("yr", "yrs", "anios")) {
+    r <- safe_resource(sprintf('{"resourceType":"Observation","valueQuantity":{"value":97,"unit":"%s"}}', unit), key)
+    expect_equal(back(r), list(resourceType = "Observation"), info = unit)
+  }
+})

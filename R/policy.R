@@ -36,6 +36,51 @@ nested <- strsplit(paste(
 free_text <- c("text", "description", "valueString", "conclusion", "note", "display",
                "doseNumberString", "seriesDosesString")
 
+# Elements whose value must be a date. Anything else written there is removed:
+# "14/03/2026" would otherwise leave with its day.
+date_fields <- c("start", "end", "authoredOn", "recorded", "recordedDate", "expirationDate",
+                 "lastOccurrence", "onset", "deceasedDateTime", "effectiveDateTime",
+                 "valueDateTime", "onsetDateTime", "abatementDateTime", "performedDateTime",
+                 "occurrenceDateTime")
+
+number_fields <- c("value", "valueInteger", "doseNumberPositiveInt", "seriesDosesPositiveInt",
+                   "rank", "sequence", "count", "countMax", "duration", "durationMax",
+                   "frequency", "frequencyMax", "period", "periodMax", "offset",
+                   "numberOfRepeatsAllowed")
+
+# Elements with a required list of codes in R4. A name typed there is not a code.
+split_codes <- function(x) strsplit(x, " ", fixed = TRUE)[[1L]]
+closed_codes <- list(
+  gender = split_codes("male female other unknown"),
+  status = split_codes(paste(
+    "planned arrived triaged in-progress onleave finished cancelled entered-in-error unknown",
+    "registered preliminary final amended corrected appended partial preparation not-done on-hold",
+    "stopped completed active draft suspended inactive reserved")),
+  mode = split_codes("instance kind"),
+  intent = split_codes(paste("proposal plan order original-order reflex-order filler-order",
+                             "instance-order option")),
+  priority = split_codes("routine urgent asap stat"),
+  category = split_codes("food medication environment biologic"),
+  criticality = split_codes("low high unable-to-assess"),
+  severity = split_codes("mild moderate severe"),
+  comparator = c("<", "<=", ">=", ">", "ad"),
+  dayOfWeek = split_codes("mon tue wed thu fri sat sun"),
+  periodUnit = split_codes("s min h d wk mo a"),
+  durationUnit = split_codes("s min h d wk mo a"),
+  when = split_codes(paste("MORN MORN.early MORN.late NOON AFT AFT.early AFT.late EVE EVE.early",
+                           "EVE.late NIGHT PHS HS WAKE C CM CD CV AC ACM ACD ACV PC PCM PCD PCV")))
+
+# Resource types that the kept references can point to.
+target_types <- split_codes(paste(
+  "Account AllergyIntolerance Appointment BodyStructure CarePlan CareTeam ClinicalImpression",
+  "Condition Coverage Device DeviceMetric DeviceRequest DeviceUseStatement DiagnosticReport",
+  "DocumentReference Encounter EpisodeOfCare FamilyMemberHistory Goal Group HealthcareService",
+  "ImagingStudy Immunization ImmunizationRecommendation Location Media Medication",
+  "MedicationAdministration MedicationDispense MedicationRequest MedicationStatement",
+  "MolecularSequence NutritionOrder Observation Organization Patient Practitioner",
+  "PractitionerRole Procedure QuestionnaireResponse RelatedPerson RiskAssessment",
+  "ServiceRequest Specimen Substance"))
+
 date_like <- paste0("^[0-9]{4}(-[0-9]{2}(-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?",
                     "(Z|[+-][0-9]{2}:[0-9]{2})?)?)?)?$")
 

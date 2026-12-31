@@ -29,7 +29,7 @@ id_word <- paste0("(?i:c[e\u00e9]dula|identificaci[o\u00f3]n|identidad|identit(?
                   "s[e\u00e9]curit[e\u00e9] sociale)")
 
 phone_word <- paste0("(?:t[e\u00e9]l[e\u00e9]?(?:f|ph)on[eo]?|tel|tlf|phone|mobile|mobil|m[o\u00f3]vil|",
-                     "celular|cell|whatsapp|fax|handy)")
+                     "celular|cell(?! count)|whatsapp|fax|handy)")
 near <- function(words) paste0("(?i)(?<![[:alpha:]])", words, "[^0-9]{0,20}$")
 
 # Digits of other scripts, wide spaces and special hyphens, one for one.
@@ -189,6 +189,14 @@ find_text <- function(x, rules) {
       if (r$context != "never") {
         sure <- r$context == "fail" && isTRUE(r$check(toupper(gsub("[ .-]", "", substr(work, from, to)))))
         words <- if (r$context == "phone") near_phone else near_id
+        # In "HC 452136" the letters are the announcing word, not a part of the
+        # number as in "AB1234567".
+        letters <- regmatches(substr(work, from, to),
+                              regexpr("^[A-Z]+[ -]?", substr(work, from, to), perl = TRUE))
+        if (length(letters) && grepl(words, letters, perl = TRUE)) {
+          from <- from + nchar(letters)
+          sure <- TRUE
+        }
         if (!sure && !grepl(words, substr(x, max(1L, from - 45L), from - 1L), perl = TRUE)) next
       }
       found[[length(found) + 1L]] <- data.frame(type = r$type, start = from, end = to)
