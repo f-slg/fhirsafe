@@ -5,7 +5,9 @@
 This document is in `evidence/` and not in `docs/` because pkgdown uses `docs/` to
 generate the website, and `.gitignore` excludes that folder.
 
-Revision described: `4be6c083b078629d7af7fabc54b183741c96a78d` (0.1.0.9000).
+Revision described: `b85bc2525c72bc9c5100ae36e910baf34332b519` (0.1.0.9000), local and not yet published
+on 31 December 2026. The audit was made on the previous one,
+`4be6c083b078629d7af7fabc54b183741c96a78d`.
 
 ## Checked against
 
@@ -21,11 +23,24 @@ These comparisons are earlier than this document. They were not repeated while w
 
 ## Audit of 31 December 2026
 
-It was made locally, with fictitious data. It found five serious failures and several medium and
-low ones, described in [Known failures](../README.md#known-failures). None of them is corrected in
-this revision.
+It was made locally, with fictitious data, on `4be6c08`. It found five serious failures and several
+medium and low ones. The serious ones and some of the medium ones are corrected in `b85bc25`:
 
-What held up:
+| Failure in `4be6c08` | In `b85bc25` |
+|---|---|
+| Dates in another format (`14/03/2026`) came out complete | Removed |
+| Numbers after abbreviations (`HC 452136`) were not masked | Masked |
+| `text = "remove"` let objects and numbers through in text fields | Removed |
+| Names in `gender`, `status`, `lotNumber`, `unit`, `state` or `version` | Mostly removed; cases remain in `unit`, `state`, versions and lots |
+| `safe_suppress()` returned every column | It returns `keys` and `keep` |
+| Identity numbers with decimals, exponent or sign were not marked | Marked `review` |
+| `yr`, `yrs` and `anios` did not count as years | They count |
+| `cell count 250000` was masked as a telephone | Not masked |
+
+What is still open is in [Known failures](../README.md#known-failures). The table above was
+checked with both revisions.
+
+What held up in the audit of `4be6c08`. These tests were not repeated with `b85bc25`:
 
 | Test | Scope |
 |---|---|
@@ -36,18 +51,22 @@ What held up:
 | The error messages tested showed no data | The messages tested |
 | The package's own tests passed | With jsonlite 2.1.0 |
 
-Observed time: about 2.4 seconds per 1,000 small resources, on a single computer.
+Time observed in the audit: about 2.4 seconds per 1,000 small resources, on a single computer. When
+repeated with other processes running, between 4 and 6 seconds of processor time, with no clear
+difference between the two revisions.
 
 ## Checks made while writing the README
 
 Computer: Ubuntu Linux with R 4.5.2.
 
-- The serious failures, the medium ones and three of the four low ones were reproduced. The time was not measured again.
+- The failures that the README declares open were reproduced with `b85bc25`.
+- Cases that the audit had not recorded were found: units in lower case or capitals (`JUANA PEREZ`),
+  lots and versions with a digit (`Juana1`), and documents of 8 digits or fewer in numeric fields.
 - The README examples were run; the published outputs are the ones obtained.
 - The errors in the common errors table were provoked.
 
 ## Not checked
 
-- Behaviour with large real files. It must not be tested while the serious failures remain.
+- Behaviour with large real files. It must not be tested while the open failures remain.
 - The README examples on Windows and macOS.
 - Whether the rule cited in the Ecuador list is still in force.

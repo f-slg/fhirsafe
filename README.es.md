@@ -6,8 +6,9 @@
 
 > **No uses este paquete con datos reales.** Es la versión de desarrollo
 > 0.1.0.9000, no está en CRAN y solo se ha probado con datos ficticios. Una
-> auditoría encontró casos en los que deja salir nombres, fechas completas y
-> números de documento **sin avisar**. Lee [Fallos conocidos](#fallos-conocidos).
+> auditoría encontró cinco fallos graves, ya corregidos en esta rama, pero **quedan
+> casos en los que un nombre, un número o una edad salen sin aviso**. Lee
+> [Fallos conocidos](#fallos-conocidos) y [qué revisión instalar](#instalación).
 > El resultado está seudonimizado, **no es anónimo**, y por sí solo no cumple ninguna ley.
 
 ## Índice
@@ -52,25 +53,39 @@ fhirsafe ayuda en tres pasos:
 
 ## Fallos conocidos
 
-Una auditoría local del 31 de diciembre de 2026, hecha con datos ficticios,
-confirmó estos fallos. **Siguen presentes en esta versión.** Volvieron a
-reproducirse al escribir este documento, salvo la medida de tiempo. Son la razón principal por la que
-fhirsafe no debe usarse con datos reales.
+Ya están corregidos los cinco fallos graves de la auditoría del 31 de diciembre de 2026
+(fechas en otro formato, siglas como `HC`, textos mal estructurados, nombres en campos
+de código y columnas de más en `safe_suppress()`); el detalle está en
+[NEWS.md](https://github.com/f-slg/fhirsafe/blob/main/NEWS.md).
 
-### Graves
+Los de esta sección **siguen existiendo**. Se reprodujeron con datos ficticios y el código
+actual. Son la razón por la que fhirsafe todavía no debe usarse con datos reales.
+Un informe limpio no demuestra que el archivo esté limpio.
 
-En los cuatro primeros casos el informe no muestra ninguna advertencia. Un
-informe limpio no demuestra que el archivo esté limpio. El quinto depende de ti.
+### Datos que pueden salir
 
-| Qué pasa | Ejemplo que sale tal cual | Qué revisar |
+Solo dos de estos casos se marcan con `review` en el informe. Los demás salen **sin aviso**.
+
+| Dónde | Ejemplo que sale tal cual | ¿Avisa? |
 |---|---|---|
-| **Las fechas que no están en formato FHIR salen completas.** Solo se acortan las que tienen la forma `2026-03-14`. | `14/03/2026`, `20260314`, `2026-3-14` | Todos los campos de fecha. Corrige el formato en el origen antes de procesar |
-| **Los números de documento tras siglas en mayúsculas no se ocultan.** En minúsculas (`hc 452136`) sí. | `HC 452136`, `MRN 452136`, `DNI 45213678`, `CI 45213678` | Cualquier texto conservado con `text = "mask"` y las descripciones de códigos |
-| **`text = "remove"` puede dejar pasar texto.** Ocurre cuando un campo de texto contiene un objeto en lugar de una cadena. | `"conclusion":{"unit":"Juana Perez, cancer"}` | Que `conclusion`, `valueString` y `note.text` no existan en la salida |
-| **Los campos de código, unidad y lugar aceptan nombres.** No se comparan con los códigos que permite FHIR. | Un nombre en `gender`, `status`, `lotNumber`, `unit`, `state` o `version` | Los valores distintos de cada campo: `gender` solo admite cuatro |
-| **`safe_suppress()` devuelve todas las columnas de tu tabla**, también las que no protegió. | Si dejas `birth_year` junto al grupo de edad, el grupo mínimo parece cumplir y cada persona puede quedar sola | Deja solo las columnas necesarias **antes** de llamar a la función y mide el riesgo sobre lo que vas a compartir |
+| Descripción de un código (`Coding.display`) | `Juana Perez` | No |
+| Código sin espacios (`Coding.code`) | `JuanaPerez` | No |
+| Dirección del catálogo (`system`) | `http://juana.perez.example` | No |
+| Provincia o país (`state`, `country`) | `Juana Perez` | No |
+| Versión o lote que incluya una cifra | `Juana1` | No |
+| Unidad en minúsculas, en mayúsculas o muy corta | `juana perez`, `JUANA PEREZ`, `Ana` | No |
+| Unidad con una palabra larga que empieza en mayúscula | `JuanaPerez`, `Perez, Juana` | Sí, `review` |
+| Fecha completa dentro de `code` | `1930-05-03` | Sí, `review` |
+| Número de documento de 8 cifras o menos en un campo numérico | `45213678` en `valueQuantity` | No |
+| Edad mayor de 89 en meses en `valueQuantity` | `1140` con `months` | No |
+| Edad mayor de 89 sin unidad, o con otra expresión | `95`; `95` con `años de edad` | No |
+| Edad mayor de 89 en otros campos | `valueInteger`, `valueRatio` y `referenceRange.age` | No |
+| Fecha de nacimiento escrita como resultado o como inicio de una enfermedad | `valueDateTime` u `onsetDateTime`: `1930-05-03` queda en `1930-05`, aunque la persona pase de 89 años | No |
 
-Puedes comprobarlo tú con estos cuatro recursos ficticios:
+Los enteros de 9 cifras o más se conservan, pero ahora siempre se marcan con `review`, también
+si están escritos como `1710034065.0`, `1.710034065e9` o `-1710034065`.
+
+Compruébalo tú con estos recursos ficticios:
 
 ```r
 library(fhirsafe)
@@ -80,48 +95,59 @@ dir.create(carpeta)
 clave <- safe_key()                   # clave que solo dura esta sesión
 
 malos <- c(
-  '{"resourceType":"Patient","id":"m1","gender":"JuanaPerez"}',
-  '{"resourceType":"Observation","id":"m2","status":"final","effectiveDateTime":"14/03/2026"}',
-  '{"resourceType":"Observation","id":"m3","status":"final","valueQuantity":{"value":1710034065.0}}',
-  '{"resourceType":"DiagnosticReport","id":"m4","status":"final","conclusion":{"unit":"Juana Perez, cancer"}}')
+  '{"resourceType":"Patient","id":"m1","address":[{"state":"Juana Perez"}]}',
+  '{"resourceType":"Condition","id":"m2","code":{"coding":[{"code":"E11","display":"Juana Perez"}]}}',
+  '{"resourceType":"Condition","id":"m3","onsetDateTime":"1930-05-03"}',
+  '{"resourceType":"Observation","id":"m4","valueQuantity":{"value":1710034065.0}}',
+  '{"resourceType":"Observation","id":"m5","valueQuantity":{"value":7,"unit":"JUANA PEREZ"}}',
+  '{"resourceType":"Observation","id":"m6","valueInteger":95}',
+  '{"resourceType":"Observation","id":"m7","effectiveDateTime":"14/03/2026"}')
 entrada_mala <- file.path(carpeta, "malos.ndjson")
 salida_mala <- file.path(carpeta, "malos-salida.ndjson")
 writeLines(malos, entrada_mala)
 
 informe_malo <- safe_ndjson(entrada_mala, salida_mala, clave)
-nrow(informe_malo)                    # cero avisos
-#> [1] 0
+informe_malo
+#>    action                            path n
+#> 1 removed   Observation.effectiveDateTime 1
+#> 2  review Observation.valueQuantity.value 1
 cat(gsub('"id":"[0-9a-f]+"', '"id":"..."', readLines(salida_mala)), sep = "\n")
-#> {"resourceType":"Patient","id":"...","gender":"JuanaPerez"}
-#> {"resourceType":"Observation","id":"...","status":"final","effectiveDateTime":"14/03/2026"}
-#> {"resourceType":"Observation","id":"...","status":"final","valueQuantity":{"value":1710034065.0}}
-#> {"resourceType":"DiagnosticReport","id":"...","status":"final","conclusion":{"unit":"Juana Perez, cancer"}}
-
-safe_text(c("hc 452136", "HC 452136", "DNI 45213678"))
-#> [1] "hc [ID]"      "HC 452136"    "DNI 45213678"
+#> {"resourceType":"Patient","id":"...","address":[{"state":"Juana Perez"}]}
+#> {"resourceType":"Condition","id":"...","code":{"coding":[{"code":"E11","display":"Juana Perez"}]}}
+#> {"resourceType":"Condition","id":"...","onsetDateTime":"1930-05"}
+#> {"resourceType":"Observation","id":"...","valueQuantity":{"value":1710034065.0}}
+#> {"resourceType":"Observation","id":"...","valueQuantity":{"value":7,"unit":"JUANA PEREZ"}}
+#> {"resourceType":"Observation","id":"...","valueInteger":95}
+#> {"resourceType":"Observation","id":"..."}
 ```
 
-### Medios
+El informe solo menciona el número largo y la fecha mal escrita, que se quitó. Los
+nombres, la edad de 95 y el año 1930 salieron sin aviso.
+
+### Riesgo medido por debajo del real
 
 | Qué pasa | Ejemplo |
 |---|---|
-| Una cédula en un campo numérico solo se marca para revisión si es un entero simple | No se marcan `1710034065.0`, `1.710034065e9` ni `-1710034065` |
-| Edades mayores de 89 que se conservan | Unidades `yr`, `yrs` y `anios`; edad en meses en `valueQuantity`; sin unidad; en `valueInteger`, `valueRatio` y `referenceRange.age` |
-| Una fecha de nacimiento escrita como resultado o como inicio de una enfermedad conserva año y mes, aunque la persona pase de 89 años | `valueDateTime` u `onsetDateTime` con `1930-05-03` queda en `1930-05` |
-| Una fecha completa dentro de `code` se conserva | `"code":"1930-05-03"` |
-| Un espacio especial (de no separación) evita el filtro que quita frases en campos codificados | `Juana Perez` en `gender`, si el espacio es `U+00A0` |
-| `safe_people()` no recoge todo lo que el archivo conserva | Faltan estado civil, mes de fallecimiento, país, segunda dirección, organización y médico. **El riesgo medido queda por debajo del real** |
+| `safe_people()` no recoge todo lo que el archivo conserva | Faltan estado civil, mes de fallecimiento, país, segunda dirección, organización y médico |
 | En `sensitive`, un diagnóstico ausente cuenta como un valor distinto | `B20, B20, B20, NA` da 0 personas reveladas |
 | Los diagnósticos se comparan como lista completa | Si todo el grupo tiene `B20` y además otro código distinto, no se detecta |
-| Identificadores que no se detectan en un texto | Historias clínicas de 5 cifras o menos, `rosa(at)x.ec`, `171-003-4065`, una cédula partida en dos líneas o con caracteres invisibles |
-| Falsos positivos | `cell count 250000` se oculta como teléfono y `hc 450000 UFC` como documento |
 
-### Bajos
+### Números y correos que `safe_text()` no ve
+
+| Qué pasa | Ejemplo |
+|---|---|
+| Historias clínicas de 5 cifras o menos | `HC 45213` |
+| Correos escritos sin `@` | `rosa(at)x.ec` |
+| Cédulas con guiones en otro lugar, sin una palabra que las anuncie | `171-003-4065` |
+| Cédulas partidas en dos líneas o con caracteres invisibles | `17100` al final de una línea y `34065` en la siguiente |
+| Falsos positivos | `hc 450000 UFC`, un recuento de colonias, se oculta como documento |
+
+### Otros
 
 - Una clave cuyo archivo pueden leer otras cuentas (permisos 644) se acepta sin aviso.
 - Si otro programa crea el archivo de salida mientras se procesa, se sobrescribe.
 - La salida conserva el orden de las líneas de la entrada. Eso permite relacionar dos entregas.
-- Es lento con archivos grandes: la auditoría midió unos 2,4 segundos por cada 1.000 recursos pequeños en un solo equipo.
+- Es lento con archivos grandes: entre 2,4 y 6 segundos por cada 1.000 recursos pequeños en un solo equipo, según su carga.
 
 ## Cómo revisar el resultado a mano
 
@@ -147,48 +173,61 @@ valores <- function(archivo) {
 
 v <- valores(salida_mala)
 v
-#>                               ruta               valor
-#> 1                   Patient.gender          JuanaPerez
-#> 2               Observation.status               final
-#> 3    Observation.effectiveDateTime          14/03/2026
-#> 4  Observation.valueQuantity.value          1710034065
-#> 5          DiagnosticReport.status               final
-#> 6 DiagnosticReport.conclusion.unit Juana Perez, cancer
+#>                              ruta       valor
+#> 1           Patient.address.state Juana Perez
+#> 2      Condition.code.coding.code         E11
+#> 3   Condition.code.coding.display Juana Perez
+#> 4         Condition.onsetDateTime     1930-05
+#> 5 Observation.valueQuantity.value  1710034065
+#> 6 Observation.valueQuantity.value           7
+#> 7  Observation.valueQuantity.unit JUANA PEREZ
+#> 8        Observation.valueInteger          95
 ```
 
 Después, busca lo sospechoso en cuatro pasadas:
 
 ```r
-# 1. Números largos y fechas completas
-numero <- grepl("[0-9]{6,}", v$valor)
+# 1. Números de 5 cifras o más y fechas completas
+numero <- grepl("[0-9]{5,}", v$valor)
 fecha <- grepl("[0-9]{1,4}[/.-][0-9]{1,2}[/.-][0-9]{1,4}", v$valor)
 v[numero | fecha, ]
 #>                              ruta      valor
-#> 3   Observation.effectiveDateTime 14/03/2026
-#> 4 Observation.valueQuantity.value 1710034065
+#> 5 Observation.valueQuantity.value 1710034065
 
-# 2. Sexo administrativo fuera de los cuatro códigos de FHIR
-sexo_fhir <- c("male", "female", "other", "unknown")
-v[v$ruta == "Patient.gender" & !v$valor %in% sexo_fhir, ]
-#>             ruta      valor
-#> 1 Patient.gender JuanaPerez
+# 2. Campos donde puede haber un nombre: léelos uno por uno
+v[grepl("[.](display|code|system|version|unit|lotNumber|state|country)$", v$ruta), ]
+#>                             ruta       valor
+#> 1          Patient.address.state Juana Perez
+#> 2     Condition.code.coding.code         E11
+#> 3  Condition.code.coding.display Juana Perez
+#> 7 Observation.valueQuantity.unit JUANA PEREZ
 
-# 3. Campos de texto que no deberían estar con text = "remove"
-v[grepl("conclusion|valueString|note", v$ruta), ]
-#>                               ruta               valor
-#> 6 DiagnosticReport.conclusion.unit Juana Perez, cancer
+# 3. Números que podrían ser una edad mayor de 89
+n <- suppressWarnings(as.numeric(v$valor))
+v[!is.na(n) & n >= 90 & n <= 125, ]
+#>                       ruta valor
+#> 8 Observation.valueInteger    95
 
-# 4. Unidades, estados, lotes y lugares: léelos uno por uno
-v[grepl("unit$|status$|lotNumber$|state$|version$", v$ruta), ]
-#>                               ruta               valor
-#> 2               Observation.status               final
-#> 5          DiagnosticReport.status               final
-#> 6 DiagnosticReport.conclusion.unit Juana Perez, cancer
+# 4. Fechas de hace más de 89 años
+anio <- suppressWarnings(as.integer(sub("^([0-9]{4})-.*", "\\1", v$valor)))
+v[grepl("^[0-9]{4}-", v$valor) & anio < 2026 - 89, ]
+#>                      ruta   valor
+#> 4 Condition.onsetDateTime 1930-05
 ```
 
-Estas búsquedas son una ayuda, no una garantía. Un código SNOMED CT también tiene
-muchas cifras y aparecerá en la primera pasada. Un nombre corto en un campo raro
-puede escaparse. Lee la lista completa de valores antes de decidir.
+La tercera pasada no ve las edades en meses: mira también las unidades de la segunda.
+Un peso de 95 kg aparecerá en la tercera y un código SNOMED CT en la primera; no son errores.
+
+Revisa además todo lo que el informe marque con `review`:
+
+```r
+subset(informe_malo, action == "review")
+#>   action                            path n
+#> 2 review Observation.valueQuantity.value 1
+```
+
+Estas búsquedas son una ayuda, no una garantía. Lee la lista completa de valores
+antes de decidir.
 
 ## Conceptos mínimos
 
@@ -212,16 +251,26 @@ puede escaparse. Lee la lista completa de valores antes de decidir.
 Necesitas **R 4.1.0 o posterior**. Dependencias: `jsonlite`, `openssl` y `utils`
 (esta última viene con R). `testthat` solo hace falta para las pruebas.
 
-Instala la revisión exacta que describe este documento:
+<!-- ACTUALIZAR AL PUBLICAR: cuando el commit b85bc2525c72bc9c5100ae36e910baf34332b519 esté en GitHub,
+     sustituye este aviso por:
+     remotes::install_github("f-slg/fhirsafe@b85bc2525c72bc9c5100ae36e910baf34332b519", upgrade = "never") -->
 
-```r
-install.packages("remotes")
-remotes::install_github("f-slg/fhirsafe@4be6c083b078629d7af7fabc54b183741c96a78d",
-                        upgrade = "never")
+> **Los arreglos aún no están en GitHub** (31 de diciembre de 2026). Este documento describe
+> el commit local `b85bc25`. La revisión `4be6c08` y la rama `main` de GitHub son
+> anteriores: **conservan los cinco fallos graves**. No las instales esperando lo que se
+> explica aquí. fhirstack también fija `4be6c08`.
+
+Mientras tanto, instala desde la carpeta que contiene esta versión del código:
+
+```sh
+R CMD INSTALL fhirsafe
 ```
 
-El 31 de diciembre de 2026 la rama `main` era anterior a esa revisión y no
-incluía todas las correcciones de [NEWS.md](https://github.com/f-slg/fhirsafe/blob/main/NEWS.md). Por eso conviene indicar el commit.
+Antes necesitas las dependencias:
+
+```r
+install.packages(c("jsonlite", "openssl"))
+```
 
 | Sistema | Qué puede hacer falta |
 |---|---|
@@ -237,7 +286,15 @@ safe_text("Escribe a persona@example.org")
 #> [1] "Escribe a [EMAIL]"
 ```
 
-Si ves la versión y `[EMAIL]`, la instalación funciona.
+Si ves la versión y `[EMAIL]`, la instalación funciona. El número 0.1.0.9000 es el mismo
+antes y después de los arreglos. Para saber si los tienes, comprueba que existe el argumento `keep`:
+
+```r
+"keep" %in% names(formals(safe_suppress))
+#> [1] TRUE
+```
+
+Si sale `FALSE`, tienes una revisión anterior, con los fallos graves.
 
 ## Primeros pasos
 
@@ -250,7 +307,7 @@ paciente <- '{"resourceType":"Patient","id":"demo-p1","gender":"female",
 
 protegido <- safe_resource(paciente, clave)
 protegido
-#> {"resourceType":"Patient","id":"27acc6cab93338f153ff613e3fd5413dbfd9fb2b","gender":"female","birthDate":"1980","address":[{"state":"Pichincha"}]}
+#> {"resourceType":"Patient","id":"5bf8e84d5ff30de9942da1774d14bdfc7f1d5fe7","gender":"female","birthDate":"1980","address":[{"state":"Pichincha"}]}
 ```
 
 Qué cambió:
@@ -387,14 +444,16 @@ Hay tres formas de leerlo:
 - **Below k**: personas en grupos de menos de 5.
 - **revealed**: personas cuyo diagnóstico se sabría solo por conocer su grupo.
 
-### Paso 6. Dejar solo las columnas necesarias y suprimir
+### Paso 6. Suprimir y dejar solo las columnas necesarias
 
-`safe_suppress()` devuelve **todas** las columnas que recibe. Quita antes el
-seudónimo, el año de nacimiento y todo lo que no haga falta:
+`safe_suppress()` devuelve solo las columnas de `keys` y las que nombres en `keep`. Avisa
+de las que deja fuera:
 
 ```r
-compartir <- personas[c(claves, "diagnoses")]     # sin patient ni birth_year
-tabla <- safe_suppress(compartir, claves, k = 5)
+tabla <- safe_suppress(personas, claves, k = 5, keep = "diagnoses")
+#> Columns left out: patient, birth_year, deceased, first_month. Name them in `keep` only if nobody outside could know them.
+names(tabla)
+#> [1] "gender"    "state"     "diagnoses" "edad"
 attr(tabla, "suppressed")
 #> $values
 #> gender   edad  state 
@@ -402,11 +461,15 @@ attr(tabla, "suppressed")
 #> 
 #> $people
 #> [1] 2
-names(tabla)
-#> [1] "gender"    "edad"      "state"     "diagnoses"
+#> 
+#> $columns
+#> [1] "patient"     "birth_year"  "deceased"    "first_month"
 ```
 
 Se vació la provincia de 6 personas y 2 quedaron fuera. Estaban solas en su grupo.
+El seudónimo, el año de nacimiento y otras columnas no salieron.
+
+`keep` **no protege** lo que nombras: `diagnoses` pasa tal cual.
 
 ### Paso 7. Medir otra vez, sobre lo que vas a compartir
 
@@ -428,7 +491,7 @@ qué pasa si alguien conoce también el diagnóstico, que está en la tabla:
 
 ```r
 safe_risk(tabla, names(tabla), k = 5)
-#> Re-identification risk by gender + edad + state + diagnoses
+#> Re-identification risk by gender + state + diagnoses + edad
 #>   People:          34 in 18 groups
 #>   Smallest group:  1 (highest risk 100.0%)
 #>   Average risk:    52.9%
@@ -440,14 +503,15 @@ safe_risk(tabla, names(tabla), k = 5)
 El riesgo vuelve a subir. Por eso importa pensar qué puede saber cada
 destinatario y no confiar en un único número.
 
-Este es el error que debes evitar. Con `birth_year` dentro, las claves cumplen,
+Este es el error que debes evitar. Si pones `birth_year` en `keep`, las claves cumplen,
 pero la tabla no protege:
 
 ```r
-mala <- safe_suppress(personas, claves, k = 5)    # NO hagas esto
-safe_risk(mala, claves, k = 5)$smallest           # parece correcto
+mala <- safe_suppress(personas, claves, k = 5, keep = "birth_year")   # NO hagas esto
+#> Columns left out: patient, deceased, first_month, diagnoses. Name them in `keep` only if nobody outside could know them.
+safe_risk(mala, claves, k = 5)$smallest                 # parece correcto
 #> [1] 5
-safe_risk(mala, c(claves, "birth_year"), k = 5)$alone   # personas que quedan solas
+safe_risk(mala, names(mala), k = 5)$alone               # personas que quedan solas
 #> [1] 24
 ```
 
@@ -471,13 +535,14 @@ que alguien está en ese grupo revela su hipertensión. Tendrías que unir grupo
 quitar ese código o no compartir la columna. Aquí quitamos la columna:
 
 ```r
-final <- safe_suppress(personas[claves], claves, k = 5)
+final <- safe_suppress(personas, claves, k = 5)   # sin keep
+#> Columns left out: patient, birth_year, deceased, first_month, diagnoses. Name them in `keep` only if nobody outside could know them.
 final <- final[sample(nrow(final)), ]             # cambia el orden original
 rownames(final) <- NULL                           # quita el número de fila original
 attr(final, "suppressed") <- NULL
 riesgo_final <- safe_risk(final, names(final), k = 5)   # todas sus columnas
 riesgo_final
-#> Re-identification risk by gender + edad + state
+#> Re-identification risk by gender + state + edad
 #>   People:          34 in 6 groups
 #>   Smallest group:  5 (highest risk 20.0%)
 #>   Average risk:    17.6%
@@ -518,8 +583,8 @@ El documento tiene varios `[POR COMPLETAR]`. Los debe responder una persona resp
 ```r
 write.csv(final, file.path(carpeta, "tabla.csv"), row.names = FALSE, na = "")
 head(readLines(file.path(carpeta, "tabla.csv")), 3)
-#> [1] "\"gender\",\"edad\",\"state\""    "\"male\",\"30-39\",\"Pichincha\""
-#> [3] "\"female\",\"30-39\","
+#> [1] "\"gender\",\"state\",\"edad\""    "\"male\",\"Pichincha\",\"30-39\""
+#> [3] "\"female\",,\"30-39\""
 unlink(carpeta, recursive = TRUE)                 # borra también la clave de prueba
 ```
 
@@ -580,7 +645,7 @@ nota <- '{"resourceType":"Observation","id":"o1","status":"final",
   "note":[{"text":"Historia clínica 1710034065. Llamar al 099 123 4567."}]}'
 con_texto <- safe_resource(nota, clave, dates = "year", text = "mask")
 con_texto
-#> {"resourceType":"Observation","id":"f1e0a1ded8763f39fff0cbbf9575342d6605b161","status":"final","effectiveDateTime":"2026","valueQuantity":{"value":72.00,"unit":"kg"},"note":[{"text":"Historia clínica [EC_CI]. Llamar al [PHONE]."}]}
+#> {"resourceType":"Observation","id":"9966eb60d9f12d8eddac1ec2e9a8f945df334bea","status":"final","effectiveDateTime":"2026","valueQuantity":{"value":72.00,"unit":"kg"},"note":[{"text":"Historia clínica [EC_CI]. Llamar al [PHONE]."}]}
 attr(con_texto, "report")
 #>   action                  path n
 #> 1 masked Observation.note.text 1
@@ -588,6 +653,11 @@ attr(con_texto, "report")
 
 `72.00` conserva sus decimales. El texto quedó con los números ocultos, pero un
 nombre dentro de esa nota **no** se habría detectado.
+
+Cada campo admite solo el tipo de valor que le corresponde. Se quita, y consta en el informe,
+una fecha sin formato FHIR, un `gender` o `status` que no sea un código de R4, un `system` que no
+empiece por `http://`, `https://` o `urn:`, una versión o un lote sin ninguna cifra, y un
+objeto o un número en lugar de un texto.
 
 El proceso se detiene, sin dejar un archivo a medias, si encuentra un tipo de
 recurso no admitido, `modifierExtension`, `implicitRules`, JSON dañado o con
@@ -688,8 +758,7 @@ safe_text("Juana Perez nació el 14/03/1950 en la calle 10")   # nada de esto se
 
 En cualquier país se buscan también correos, teléfonos internacionales y números de seis
 cifras o más después de palabras como «pasaporte», «historia clínica» o «patient id», en
-español, inglés, portugués y francés. Recuerda el fallo con las
-[siglas en mayúsculas](#graves).
+español, inglés, portugués y francés. También después de siglas como `HC`, `MRN` o `DNI`.
 
 ```r
 safe_rules("BR")
@@ -699,12 +768,14 @@ safe_text("Ficha HX-20431", safe_rules(extra = list(hospital)))
 #> [1] "Ficha [HOSPITAL_ID]"
 ```
 
-Una regla propia sirve también para cubrir las siglas que hoy no se ocultan:
+Una regla propia sirve también para los números cortos, que hoy no se ocultan:
 
 ```r
-siglas <- safe_rule("DOC", "\\b(HC|MRN|DNI|CI)[ :.-]*[0-9]{4,}")
-safe_text(c("HC 452136", "DNI 45213678"), safe_rules(extra = list(siglas)))
-#> [1] "[DOC]" "[DOC]"
+safe_text(c("HC 452136", "HC 45213"))
+#> [1] "HC [ID]"  "HC 45213"
+cortas <- safe_rule("DOC", "\\b(HC|MRN)[ :.-]*[0-9]{3,5}\\b")
+safe_text(c("HC 452136", "HC 45213"), safe_rules(extra = list(cortas)))
+#> [1] "HC [ID]" "[DOC]"
 ```
 
 ### safe_is_cedula()
@@ -731,7 +802,7 @@ Recibe `file`, la ruta de un archivo creado con `safe_ndjson()`. Devuelve una fi
 
 `first_month` usa las fechas de los eventos. Si una observación de enero de 2026
 tiene como **resultado** una fecha de mayo de 1980, cuenta enero de 2026.
-Esta tabla omite campos que el archivo sí conserva. Mira [Fallos conocidos](#medios).
+Esta tabla omite campos que el archivo sí conserva. Mira [Fallos conocidos](#riesgo-medido-por-debajo-del-real).
 
 ### safe_age()
 
@@ -822,21 +893,39 @@ Un valor ausente (`NA`) cuenta como un valor más.
 
 ### safe_suppress()
 
-Acepta `data`, `keys` y `k`, igual que `safe_risk()`. Vacía los `keys` de las
-personas en grupos pequeños, empezando por **el último**. Pon al final la
+| Argumento | Qué acepta | Por defecto |
+|---|---|---|
+| `data` | Tabla con **una fila por persona** | Obligatorio |
+| `keys` | Columnas que alguien de fuera podría conocer. Son las que se protegen | Obligatorio |
+| `k` | Tamaño mínimo de un grupo; entero de 2 o más | `5` |
+| `keep` | Otras columnas que quieres conservar. **No se protegen ni se miden** | `NULL` |
+
+Vacía los `keys` de las personas en grupos pequeños, empezando por **el último**. Pon al final la
 columna que menos necesites. Quien siga en un grupo pequeño se retira.
 
-Devuelve la tabla con **todas sus columnas originales** y el atributo
-`"suppressed"`. Ninguna columna fuera de `keys` queda protegida.
+Devuelve solo las columnas de `keys` y `keep`. Si quedan otras fuera, lo dice con un mensaje.
+El atributo `"suppressed"` tiene tres partes:
+
+| Elemento | Contenido |
+|---|---|
+| `values` | Cuántos valores se vaciaron en cada columna de `keys` |
+| `people` | Cuántas personas se retiraron |
+| `columns` | Qué columnas quedaron fuera |
 
 ```r
 gente <- data.frame(sexo = rep(c("F", "M"), c(6, 5)),
-                    edad = c(rep("30-39", 5), "90+", rep("40-49", 5)))
+                    edad = c(rep("30-39", 5), "90+", rep("40-49", 5)),
+                    nacimiento = c(1987:1991, 1931, 1977:1981))
 menos <- safe_suppress(gente, c("sexo", "edad"), k = 5)
+#> Columns left out: nacimiento. Name them in `keep` only if nobody outside could know them.
 nrow(menos)
 #> [1] 10
+names(menos)
+#> [1] "sexo" "edad"
 attr(menos, "suppressed")$people
 #> [1] 1
+attr(menos, "suppressed")$columns
+#> [1] "nacimiento"
 ```
 
 Si ningún grupo puede llegar a `k`, devuelve cero filas. `safe_risk()` da error con
@@ -902,7 +991,7 @@ cat(substr(readLines(ejemplo, encoding = "UTF-8")[2], 1, 230), "\n")
 salida <- tempfile(fileext = ".ndjson")
 informe <- safe_ndjson(ejemplo, salida, clave)
 cat(readLines(salida)[2], "\n")
-#> {"resourceType":"Encounter","id":"c4aeaf223224349a0089dc00805b8c62fc79e191","status":"finished","class":{"system":"http://terminology.hl7.org/CodeSystem/v3-ActCode","code":"AMB"},"subject":{"reference":"Patient/92eb8c26289ab62434b7ca8bbb9027b08fd67c0e"},"period":{"start":"2026-01","end":"2026-01"}}
+#> {"resourceType":"Encounter","id":"4375d9606ab9fbdf8e2b591eec65b75b995334a6","status":"finished","class":{"system":"http://terminology.hl7.org/CodeSystem/v3-ActCode","code":"AMB"},"subject":{"reference":"Patient/eb9db05fc00b910b1467f9cf239483b65319723d"},"period":{"start":"2026-01","end":"2026-01"}}
 informe
 #>    action                      path n
 #> 1 removed Encounter.subject.display 1
@@ -940,6 +1029,8 @@ Los mensajes están en inglés, tal como salen en R.
 | `The file has no Patient resources.` | `safe_people()` no encontró pacientes | Incluye los `Patient` en el mismo archivo |
 | `A Patient appears more than once.` | Hay pacientes repetidos | Deja un recurso por paciente |
 | `` `keys` must name columns of `data` unambiguously. `` | Una columna no existe, o su nombre está repetido | Compara con `names(data)` |
+| `` `keep` must name columns of `data` unambiguously. `` | Una columna de `keep` no existe o está repetida | Compara con `names(data)` |
+| `` Columns left out: birth_year. Name them in `keep` only if nobody outside could know them. `` | Es un aviso, no un error: `safe_suppress()` dejó columnas fuera | Normalmente no hagas nada. Usa `keep` solo si la columna hace falta y nadie de fuera puede conocerla |
 | `` `data` must be a data frame with rows. `` | La tabla está vacía, por ejemplo tras una supresión | Comprueba `nrow()`; agrupa más o baja el detalle |
 | `No rules for: PE. Included: AR, BR, CL, EC, ES, FR, GB, MX, US. Use safe_rule() to add one.` | No hay reglas para ese país | Crea la tuya con `safe_rule()` |
 | `` `top` must be a multiple of `width`. `` | Por ejemplo, `width = 7` con `top = 90` | Usa valores compatibles, como 5 y 90 |
@@ -953,6 +1044,12 @@ fecha o un lugar pequeño pueden bastar para reconocer a alguien.
 **¿Puedo compartir el archivo NDJSON protegido?** `safe_suppress()` protege las
 columnas elegidas de una tabla, no ese archivo. Su riesgo hay que valorarlo aparte.
 En esta versión, no lo uses con datos reales.
+
+**`safe_suppress()` ya no devuelve el diagnóstico. ¿Por qué?** Porque solo devuelve `keys`. Pídelo con
+`keep = "diagnoses"` y revisa después si el grupo lo revela.
+
+**¿Puedo poner el año de nacimiento en `keep`?** Mejor no. Junto a un grupo de edad ya protegido puede dejar
+sola a cada persona.
 
 **El informe salió vacío. ¿Está todo bien?** No necesariamente. Varios fallos no
 dejan aviso. [Revisa los valores a mano](#cómo-revisar-el-resultado-a-mano).
@@ -977,7 +1074,7 @@ del riesgo, del destinatario y de las normas que se apliquen. Justifícalo en el
 - **Sin datos reales** mientras sigan abiertos los [fallos conocidos](#fallos-conocidos).
 - **No encuentra nombres, direcciones ni fechas dentro de un texto.** Con
   `text = "mask"`, una persona debe leer el resultado.
-- La descripción de los códigos (`Coding.display`) se conserva con los números ocultos. Si tu
+- La descripción de los códigos (`Coding.display`) se conserva con los números que reconoce `safe_text()` ocultos. Si tu
   sistema escribe nombres ahí, se quedarán. La de las referencias (`Reference.display`) se quita.
 - El riesgo se mide solo con los datos que eliges y supone que el atacante sabe
   que la persona está ahí. Olvidar uno da una falsa tranquilidad. No cubre
@@ -995,7 +1092,7 @@ Para informar de una vulnerabilidad, sigue [SECURITY.md](SECURITY.md). Usa solo 
 
 | | |
 |---|---|
-| Versión | 0.1.0.9000, en desarrollo |
+| Versión | 0.1.0.9000, en desarrollo (código del commit `b85bc25`, aún no publicado) |
 | CRAN | No está |
 | Uso con datos reales | No recomendado |
 | Pruebas | `testthat`, con datos ficticios |
