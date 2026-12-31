@@ -81,7 +81,7 @@ ndjson_reader <- function(con) {
 }
 
 # Units of time in one year. Codes of UCUM and the usual words.
-per_year <- c(a = 1, year = 1, years = 1, mo = 12, month = 12, months = 12, wk = 52, week = 52,
+per_year <- c(a = 1, year = 1, years = 1, yr = 1, yrs = 1, y = 1, anio = 1, anios = 1, mo = 12, month = 12, months = 12, wk = 52, week = 52,
               weeks = 52, d = 365, day = 365, days = 365, h = 8760, min = 525600)
 
 # Does this quantity give an age above the limit? Without a known unit, years
@@ -126,7 +126,7 @@ local_reference <- function(x) {
   if (!is.character(literal) || length(literal) != 1L) return(NULL)
   pattern <- "^([A-Z][A-Za-z]+)/([A-Za-z0-9.-]{1,64})(/_history/[A-Za-z0-9.-]{1,64})?$"
   part <- regmatches(literal, regexec(pattern, literal))[[1L]]
-  if (!length(part)) return(NULL)
+  if (!length(part) || !part[[2L]] %in% target_types) return(NULL)
   if ("type" %in% names(x)) {
     type <- x[["type"]]
     if (!is.character(type) || length(type) != 1L ||
@@ -136,9 +136,57 @@ local_reference <- function(x) {
   list(type = part[[2L]], id = part[[3L]])
 }
 
+# Is this the kind of value that the element can have? Lists without names are
+# arrays: each of their values is checked later.
+right_shape <- function(x, name) {
+  if (is.list(x)) {
+    if (is.null(names(x))) return(TRUE)
+    # `period`, `category`, `priority`, `severity` and `onset` are objects in some
+    # resources and simple values in others.
+    simple <- c(setdiff(free_text, "note"), setdiff(date_fields, "onset"),
+                setdiff(number_fields, c("value", "period")),
+                setdiff(names(closed_codes), c("category", "priority", "severity")),
+                "system", "version", "unit", "lotNumber", "state", "country")
+    return(!name %in% simple)
+  }
+  if (is.logical(x)) return(!name %in% c(free_text, date_fields, names(closed_codes)))
+  if (is_number(x)) return(name %in% number_fields)
+  if (!is.character(x) || length(x) != 1L) return(FALSE)
+  if (name %in% free_text) return(TRUE)
+  if (name %in% date_fields) return(grepl(date_like, x))
+  if (name %in% names(closed_codes)) return(x %in% closed_codes[[name]])
+  name %in% c("system", "code", "version", "unit", "lotNumber", "state", "country", "type")
+}
+
+# Texts that are neither dates, closed codes nor written notes.
+right_text <- function(x, name) {
+  x <- enc2utf8(x)
+  has <- function(pattern) grepl(pattern, x, perl = TRUE)
+  # \\p{Z} includes the non-breaking space, which [[:space:]] can miss.
+  if (!name %in% c("unit", "state", "country") && has("[\\s\\p{Z}]")) return(FALSE)
+  switch(name,
+    system = has("^(?i:https?://|urn:)"),
+    # Versions and lots always carry some digit; a name does not.
+    version = , lotNumber = has("[0-9]"),
+    # Two capitalised words are a name, except for temperature scales.
+    unit = !has("\\p{Lu}\\p{Ll}+[\\s\\p{Z}]+(?!Celsius|Fahrenheit|Kelvin)\\p{Lu}\\p{Ll}+"),
+    # A street or a telephone, not the name of a state.
+    state = , country = nchar(x) <= 60L && !has("[0-9]{3,}|[,;@]"),
+    type = x %in% c("allergy", "intolerance", target_types) ||
+      has("^https?://hl7[.]org/fhir/StructureDefinition/[A-Za-z]+$"),
+    code = TRUE,
+    FALSE)
+}
+
 clean <- function(x, name, path, key, opt, ctx) {
   if (is.null(x)) return(NULL)
   if (hides_age(name, x, opt$max_age)) {
+    ctx$drop(path)
+    return(NULL)
+  }
+  # The element decides what may be inside, not the value: an object or a number
+  # in the place of a text would otherwise escape the rules for texts.
+  if (!right_shape(x, name)) {
     ctx$drop(path)
     return(NULL)
   }
@@ -184,8 +232,10 @@ clean <- function(x, name, path, key, opt, ctx) {
   }
   if (is.logical(x)) return(x)
   if (is_number(x)) {
-    # A long whole number can be an identity number typed in the wrong place.
-    if (grepl("^.[0-9]{9,}$", x)) ctx$review(path)
+    # A long whole number can be an identity number typed in the wrong place,
+    # also when it is written as 1710034065.0, 1.710034065e9 or with a sign.
+    number <- suppressWarnings(as.numeric(substr(x, 2L, nchar(x))))
+    if (!is.na(number) && abs(number) >= 1e8 && number %% 1 == 0) ctx$review(path)
     return(x)
   }
   if (!is.character(x) || length(x) != 1L) {
@@ -202,14 +252,14 @@ clean <- function(x, name, path, key, opt, ctx) {
     if (!identical(y, enc2utf8(x))) ctx$mask(path)
     return(y)
   }
-  as_is <- c("system", "code", "version", "unit")
-  if (!name %in% as_is && grepl(date_like, x)) return(coarsen_date(x, opt$dates))
-  # Coded values have no spaces; a phrase here is misplaced text.
-  phrase <- grepl("[[:space:]]", x) && !name %in% c("unit", "state", "country")
-  if (name == "value" || phrase || nchar(x) > 250L) {
+  if (name %in% date_fields) return(coarsen_date(x, opt$dates))
+  if (name %in% names(closed_codes)) return(x)
+  if (nchar(x) > 250L || !right_text(x, name)) {
     ctx$drop(path)
     return(NULL)
   }
+  if (name == "unit" && grepl("\\p{Lu}\\p{Ll}{3,}", enc2utf8(x), perl = TRUE)) ctx$review(path)
+  if (name == "code" && grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}", x)) ctx$review(path)
   if (nrow(find_text(enc2utf8(x), opt$rules))) {
     if (name == "code") {
       # Terminology codes can look like a cedula, so a person decides.

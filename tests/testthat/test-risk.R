@@ -153,3 +153,14 @@ test_that("first_month uses event fields and excludes dates that are results", {
   safe_ndjson(input, output, safe_key(), dates = "year")
   expect_identical(safe_people(output)$first_month, substr(expected, 1L, 4L))
 })
+
+test_that("suppression does not return columns that would undo it", {
+  d <- data.frame(id = 1:10, sex = "F", birth_year = 1940:1949, age = "80-89", dx = "A")
+  expect_message(out <- safe_suppress(d, c("sex", "age"), 5), "id, birth_year, dx")
+  expect_named(out, c("sex", "age"))
+  expect_equal(attr(out, "suppressed")$columns, c("id", "birth_year", "dx"))
+  expect_message(out <- safe_suppress(d, c("sex", "age"), 5, keep = "dx"), "id, birth_year")
+  expect_named(out, c("sex", "age", "dx"))
+  expect_no_message(safe_suppress(d[c("sex", "age")], c("sex", "age"), 5))
+  expect_error(safe_suppress(d, "sex", 5, keep = "other"), "keep")
+})

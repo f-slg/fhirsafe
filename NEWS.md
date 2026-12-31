@@ -1,5 +1,20 @@
 # fhirsafe 0.1.0.9000
 
+* Fixes from an audit made with fictitious data. In these cases something left
+  without any notice:
+    * A value that is not a FHIR date is removed from the date elements.
+      `14/03/2026` or `20260314` used to leave with the day.
+    * Coded elements (`gender`, `status`, `dayOfWeek`...) accept only the codes
+      of R4. Lots and versions need a digit, systems must be a URI and
+      references must point to a known resource type.
+    * An object or a number in the place of a text is removed. `text = "remove"`
+      let it pass.
+    * `safe_text()` finds numbers after capital initials: `HC 452136`,
+      `DNI 45213678`. `cell count` no longer announces a telephone.
+    * `safe_suppress()` returns only the `keys` and the columns named in the new
+      argument `keep`. A birth year next to a protected age group undid the protection.
+    * Whole numbers of nine digits or more are marked for review also with
+      decimals, exponent or sign, and `yr`, `yrs` and `anios` count as years.
 * Remove an Observation `valueRange` when an endpoint in years exceeds
   `max_age`, including component ranges. Preserve ranges in other units.
   Recognize Spanish year labels and distinguish UCUM `a` from `A`.
