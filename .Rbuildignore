@@ -10,3 +10,4 @@
 ^index\.md$
 ^pkgdown$
 ^\.git$
+^evidence$
