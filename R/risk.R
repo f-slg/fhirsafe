@@ -1,3 +1,32 @@
+# Dates that describe an event in each supported resource. An observation
+# result can itself be a date or period unrelated to the event's timing.
+event_fields <- list(
+  Encounter = "period",
+  Observation = c("effectiveDateTime", "effectivePeriod"),
+  DiagnosticReport = c("effectiveDateTime", "effectivePeriod"),
+  Condition = c("onsetDateTime", "onsetPeriod", "abatementDateTime", "abatementPeriod", "recordedDate"),
+  Procedure = c("performedDateTime", "performedPeriod"),
+  Immunization = "occurrenceDateTime",
+  MedicationRequest = "authoredOn",
+  AllergyIntolerance = c("onsetDateTime", "onsetPeriod", "recordedDate", "lastOccurrence")
+)
+
+event_month <- function(resource) {
+  type <- resource[["resourceType"]]
+  if (!is.character(type) || length(type) != 1L) return(NULL)
+  month <- function(x) {
+    if (is.character(x) && length(x) == 1L && grepl(date_like, x)) substr(x, 1L, 7L)
+  }
+  fields <- intersect(event_fields[[type]], names(resource))
+  dates <- unlist(lapply(fields, function(field) {
+    x <- resource[[field]]
+    if (field == "period" || endsWith(field, "Period")) {
+      if (is.list(x)) c(month(x[["start"]]), month(x[["end"]]))
+    } else month(x)
+  }), use.names = FALSE)
+  if (length(dates)) min(dates)
+}
+
 #' One row per person from a protected file
 #'
 #' Reads the output of [safe_ndjson()] and gathers what could single out each
@@ -6,7 +35,16 @@
 #'
 #' @param file Path of a protected NDJSON file.
 #' @return Data frame with one row per Patient resource. `diagnoses` joins the
-#'   distinct codes of the Condition resources, in order.
+#'   distinct codes of the Condition resources, in order. `first_month`
+#'   gives the earliest retained event month, the year alone when that is
+#'   the available precision, or `NA` when no event date is available.
+#'
+#' @details A local link must point to a Patient and agree with any declared
+#'   type. Dates come from encounter periods, observation and report
+#'   effective dates or periods, condition onset, abatement and recording,
+#'   procedure dates or periods, immunization occurrence, prescription
+#'   authorship and allergy onset, recording or last occurrence. A date or
+#'   period stored as the result of an observation is excluded.
 #' @examples
 #' input <- system.file("extdata", "synthetic.ndjson", package = "fhirsafe")
 #' output <- tempfile(fileext = ".ndjson")
@@ -18,27 +56,30 @@ safe_people <- function(file) {
   if (!file.exists(file)) stop("`file` does not exist.", call. = FALSE)
   one <- function(x) if (is.null(x)) NA_character_ else as.character(x)
   people <- events <- codes <- list()
-  con <- file(file, "r", encoding = "UTF-8")
+  con <- file(file, "rb")
   on.exit(close(con))
+  next_line <- ndjson_reader(con)
   n <- 0L
-  while (length(line <- readLines(con, n = 1L, warn = FALSE))) {
+  while (!is.null(line <- next_line(n + 1L))) {
     n <- n + 1L
     if (!nzchar(trimws(line))) next
     r <- parse_json(line, paste("Line", n))
-    if (identical(r$resourceType, "Patient")) {
-      if (is.null(r$id)) stop("Line ", n, ": a Patient has no id.", call. = FALSE)
+    if (identical(r[["resourceType"]], "Patient")) {
+      if (is.null(r[["id"]])) stop("Line ", n, ": a Patient has no id.", call. = FALSE)
       dead <- !is.null(r$deceasedDateTime) || isTRUE(r$deceasedBoolean)
       people[[length(people) + 1L]] <- data.frame(
-        patient = paste0("Patient/", r$id), gender = one(r$gender),
+        patient = paste0("Patient/", r[["id"]]), gender = one(r$gender),
         birth_year = suppressWarnings(as.integer(substr(one(r$birthDate), 1L, 4L))),
         state = if (length(r$address)) one(r$address[[1L]]$state) else NA_character_, deceased = dead)
       next
     }
-    who <- one(if (is.null(r$subject)) r$patient$reference else r$subject$reference)
-    if (is.na(who)) next
-    dates <- unlist(r[grepl("DateTime$|Period$|^period$|^recordedDate$|^authoredOn$", names(r))], use.names = FALSE)
-    if (length(dates)) events[[length(events) + 1L]] <- c(who, substr(min(dates), 1L, 7L))
-    if (identical(r$resourceType, "Condition")) {
+    target <- if (is.null(r[["subject"]])) r[["patient"]] else r[["subject"]]
+    link <- local_reference(target)
+    if (is.null(link) || link$type != "Patient") next
+    who <- paste0("Patient/", link$id)
+    month <- event_month(r)
+    if (length(month)) events[[length(events) + 1L]] <- c(who, month)
+    if (identical(r[["resourceType"]], "Condition")) {
       for (k in r$code$coding) if (!is.null(k$code)) codes[[length(codes) + 1L]] <- c(who, k$code)
     }
   }
@@ -55,12 +96,24 @@ safe_people <- function(file) {
   out
 }
 
+check_columns <- function(data, columns, arg) {
+  duplicate <- names(data)[duplicated(names(data))]
+  if (!is.character(columns) || !length(columns) || anyNA(columns) || any(!nzchar(columns)) ||
+      anyDuplicated(columns) || !all(columns %in% names(data)) || any(columns %in% duplicate)) {
+    stop("`", arg, "` must name columns of `data` unambiguously.", call. = FALSE)
+  }
+  for (column in columns) {
+    v <- data[[column]]
+    if (!is.atomic(v) || is.raw(v) || !is.null(dim(v)) || length(v) != nrow(data)) {
+      stop("Each column in `", arg, "` must contain one comparable value per person.", call. = FALSE)
+    }
+  }
+}
+
 check_table <- function(data, keys, k) {
   if (!is.data.frame(data) || !nrow(data)) stop("`data` must be a data frame with rows.", call. = FALSE)
-  if (!is.character(keys) || !length(keys) || anyDuplicated(keys) || !all(keys %in% names(data))) {
-    stop("`keys` must name columns of `data`.", call. = FALSE)
-  }
-  if (!is.numeric(k) || length(k) != 1L || is.na(k) || k < 2 || k %% 1 != 0) {
+  check_columns(data, keys, "keys")
+  if (!is.numeric(k) || length(k) != 1L || !is.finite(k) || k < 2 || k %% 1 != 0) {
     stop("`k` must be one whole number, 2 or more.", call. = FALSE)
   }
 }
@@ -69,7 +122,8 @@ check_table <- function(data, keys, k) {
 classes <- function(data, keys) {
   id <- rep(1L, nrow(data))
   for (key in keys) {
-    v <- as.character(data[[key]])
+    # Formatting a numeric column as text can make distinct people look alike.
+    v <- data[[key]]
     v <- match(v, unique(v))
     pair <- (id - 1) * max(v) + v
     id <- match(pair, unique(pair))
@@ -89,7 +143,10 @@ classes <- function(data, keys) {
 #' choose: leaving out something the attacker may know gives false calm. It
 #' does not cover free text, links with other data or repeated releases.
 #'
-#' @param data Data frame with **one row per person**.
+#' @param data Data frame with **one row per person**. Each selected column
+#'   must have a unique name and one comparable value per row. Use vectors
+#'   such as character, numeric, factor or Date. List, matrix and raw columns
+#'   are unsupported. Numeric values are compared without formatting them.
 #' @param keys Names of the columns that an outsider could know.
 #' @param k Smallest group accepted.
 #' @param sensitive Names of columns that must not be inferred, such as a
@@ -108,14 +165,15 @@ classes <- function(data, keys) {
 #' @export
 safe_risk <- function(data, keys, k = 5, sensitive = NULL) {
   check_table(data, keys, k)
-  if (!is.null(sensitive) && (!all(sensitive %in% names(data)) || any(sensitive %in% keys))) {
+  if (length(sensitive)) check_columns(data, sensitive, "sensitive")
+  if (any(sensitive %in% keys)) {
     stop("`sensitive` must name columns of `data` that are not in `keys`.", call. = FALSE)
   }
   id <- classes(data, keys)
   size <- tabulate(id)
   each <- size[id]
   hidden <- lapply(sensitive, function(s) {
-    v <- as.character(data[[s]])
+    v <- data[[s]]
     distinct <- as.vector(tapply(v, id, function(x) length(unique(x))))
     data.frame(column = s, fewest_values = min(distinct), people_revealed = sum(distinct[id] == 1L))
   })
@@ -151,8 +209,13 @@ print.safe_risk <- function(x, ...) {
 #' Whoever is still in a small group at the end is left out.
 #'
 #' @inheritParams safe_risk
-#' @return `data` without the people left out, with the attribute `"suppressed"`:
-#'   how many values were emptied in each key and how many people were left out.
+#' @param keep Names of other columns to return, such as a diagnosis. The
+#'   columns that are neither in `keys` nor in `keep` are left out, with a
+#'   message: a birth year next to a protected age group would undo the
+#'   protection. The columns in `keep` are **not** protected or measured.
+#' @return The `keys` and `keep` columns of `data` without the people left out,
+#'   with the attribute `"suppressed"`: how many `values` were emptied in each
+#'   key, how many `people` were left out and which `columns` were left out.
 #'   Every group formed by `keys` has `k` people or more; no rows are returned
 #'   when that is impossible.
 #' @examples
@@ -160,8 +223,15 @@ print.safe_risk <- function(x, ...) {
 #'                      age = c(rep("30-39", 5), "90+", rep("40-49", 5)))
 #' safe_suppress(people, c("sex", "age"), k = 5)
 #' @export
-safe_suppress <- function(data, keys, k = 5) {
+safe_suppress <- function(data, keys, k = 5, keep = NULL) {
   check_table(data, keys, k)
+  if (length(keep)) check_columns(data, keep, "keep")
+  other <- setdiff(names(data), c(keys, keep))
+  if (length(other)) {
+    message("Columns left out: ", paste(other, collapse = ", "),
+            ". Name them in `keep` only if nobody outside could know them.")
+  }
+  data <- data[names(data) %in% c(keys, keep)]
   small <- function(d) {
     id <- classes(d, keys)
     tabulate(id)[id] < k
@@ -172,13 +242,13 @@ safe_suppress <- function(data, keys, k = 5) {
     if (!any(low)) break
     data[[key]][low] <- NA
   }
-  keep <- rep(TRUE, nrow(data))
+  stays <- rep(TRUE, nrow(data))
   # Leaving people out never makes another group smaller, so once is enough.
   low <- small(data)
-  keep[low] <- FALSE
-  data <- data[keep, , drop = FALSE]
-  emptied <- vapply(keys, function(x) sum(is.na(data[[x]]) & !is.na(before[[x]][keep])), numeric(1))
-  attr(data, "suppressed") <- list(values = emptied, people = sum(!keep))
+  stays[low] <- FALSE
+  data <- data[stays, , drop = FALSE]
+  emptied <- vapply(keys, function(x) sum(is.na(data[[x]]) & !is.na(before[[x]][stays])), numeric(1))
+  attr(data, "suppressed") <- list(values = emptied, people = sum(!stays), columns = other)
   data
 }
 

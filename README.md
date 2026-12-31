@@ -13,10 +13,11 @@
 - **Closed list.** Only listed elements stay. Names, identifiers, telephones,
   addresses, narrative, extensions and anything unexpected are removed and
   reported, without showing values.
-- **Links still work.** Ids and references become HMAC-SHA-256 pseudonyms made
-  with a secret key.
-- **Shorter dates.** Birth dates keep the year, and nothing above 89 years of
-  age; other dates keep year and month.
+- **Local links.** Ids and local references become keyed pseudonyms.
+  A link is removed when its declared type disagrees with its target.
+- **Shorter dates.** Birth dates keep the year and other dates keep the year
+  and month. By default birth years and ages above 89 are removed. This
+  includes observation ranges with an endpoint above 89 in explicit years.
 - **Text.** Removed by default. It can be kept after masking e-mail addresses,
   telephones and identity numbers.
 - **Measured risk.** How many people are alone in their group, k-anonymity,
@@ -50,15 +51,20 @@ safe_text("Historia clínica 1710034065, tel. 099 123 4567")
 people <- safe_people("safe.ndjson")            # one row per patient
 people$age <- safe_age(people$birth_year, year = 2026)
 keys <- c("gender", "age", "state")             # what an outsider could know
-safe_risk(people, keys, k = 5, sensitive = "diagnoses")
+risk <- safe_risk(people, keys, k = 5, sensitive = "diagnoses")
+safe_protocol("protocol.md", report, risk)
 
 shared <- safe_suppress(people, keys, k = 5)    # hides rare combinations
-risk <- safe_risk(shared, keys)
-safe_protocol("protocol.md", report, risk)
+if (nrow(shared)) safe_risk(shared, keys, k = 5)
 ```
 
-With so few fictitious patients, `safe_suppress()` leaves nobody and the last
-two lines stop: use a file with more people.
+The protocol reports the risk before suppression. The fixture has just one
+patient, so `shared` has zero rows when `k = 5`.
+
+`safe_people()` takes `first_month` from event dates. For instance, when
+an observation made in January 2026 reports a date in May 1980, only
+January 2026 counts as the observation month. If only the year survives,
+the function keeps that precision.
 
 ## Any country
 
@@ -78,8 +84,9 @@ DiagnosticReport, Practitioner, Organization and Location.
 
 - **It does not find names, addresses or dates in text.** With `text = "mask"`,
   a person must review the result.
-- Descriptions of codes (`Coding.display`) are kept, masked. If your system
-  writes names there, they will stay.
+- Reference labels (`Reference.display`) are removed even when the reference
+  has no literal link. Descriptions of codes (`Coding.display`) are kept,
+  masked. If your system writes names there, they will stay.
 - Risk is measured only for the facts you choose, supposing the attacker knows
   the person is in the data. Leaving one out gives false calm. It does not cover
   text, links with other data or repeated releases.

@@ -17,6 +17,35 @@ test_that("a missing value is one more value and column joins are not confused",
   expect_equal(safe_risk(d, c("a", "b"), 2)$group_size, c(1, 1, 2, 2))
 })
 
+test_that("risk and suppression distinguish numbers that print alike", {
+  d <- data.frame(x = c(1e15, 1e15 + 1), same = "A")
+  r <- safe_risk(d, "x", k = 2)
+  expect_identical(r$group_size, c(1L, 1L))
+  expect_equal(r$highest_risk, 1)
+  expect_true(all(is.na(safe_suppress(d, "x", k = 2)$x)))
+  r <- safe_risk(d, "same", k = 2, sensitive = "x")
+  expect_equal(r$sensitive$fewest_values, 2)
+  expect_equal(r$sensitive$people_revealed, 0)
+  d$x <- as.Date("2026-01-01") + 0:1
+  expect_identical(safe_risk(d, "x", k = 2)$group_size, c(1L, 1L))
+  expect_equal(safe_risk(d, "same", k = 2, sensitive = "x")$sensitive$fewest_values, 2)
+})
+
+test_that("ambiguous and non-scalar columns cannot distort risk or suppression", {
+  d <- data.frame(x = c("A", "A"), x = c("A", "B"), y = 1:2, check.names = FALSE)
+  expect_error(safe_risk(d, "x"), "unambiguously")
+  expect_error(safe_suppress(d, "x"), "unambiguously")
+  expect_error(safe_risk(d, "y", sensitive = "x"), "unambiguously")
+  d <- data.frame(x = 1:2)
+  for (bad in list(matrix(1:4, nrow = 2), list("a", "b"), as.raw(1:2))) {
+    d$y <- bad
+    expect_error(safe_risk(d, "y"), "one comparable value")
+    expect_error(safe_suppress(d, "y"), "one comparable value")
+    expect_error(safe_risk(d, "x", sensitive = "y"), "one comparable value")
+  }
+  expect_error(safe_risk(d, "x", k = Inf), "whole number")
+})
+
 test_that("suppression always reaches k", {
   set.seed(1)
   for (i in 1:20) {
@@ -98,4 +127,40 @@ test_that("a protected file gives one row per person and a protocol", {
   expect_equal(sum(grepl("^- \\[ \\]", readLines(ec))), 10L)
   expect_error(safe_protocol(tempfile(), report, risk, country = "XX"), "No list")
   expect_error(safe_people(input), NA)
+})
+
+test_that("first_month uses event fields and excludes dates that are results", {
+  input <- tempfile()
+  output <- tempfile()
+  on.exit(unlink(c(input, output)))
+  patients <- sprintf('{"resourceType":"Patient","id":"p%d"}', 1:6)
+  records <- c(
+    '{"resourceType":"Observation","subject":{"reference":"Patient/p1"},"effectiveDateTime":"2026-01-18","valueDateTime":"1980-05-03"}',
+    '{"resourceType":"Observation","subject":{"reference":"Patient/p2"},"valuePeriod":{"start":"1970-01-01"}}',
+    '{"resourceType":"AllergyIntolerance","patient":{"reference":"Patient/p3"},"lastOccurrence":"2024-09-08","recordedDate":"2025-01"}',
+    '{"resourceType":"Encounter","subject":{"reference":"Patient/p4"},"period":{"start":"2025-06","end":"2025-07"}}',
+    '{"resourceType":"Procedure","subject":{"reference":"Patient/p4"},"performedPeriod":{"start":"2025-03"}}',
+    '{"resourceType":"Observation","subject":{"reference":"Patient/p5"},"effectivePeriod":{"end":"2024"}}',
+    '{"resourceType":"Condition","subject":{"reference":"Patient/p6","type":"Device"},"onsetDateTime":"2025-06","code":{"coding":[{"code":"DEMO"}]}}')
+  writeLines(c(patients, records), input)
+  expected <- c("2026-01", NA_character_, "2024-09", "2025-03", "2024", NA_character_)
+  # The reader checks the typed link independently, including external edits.
+  expect_identical(safe_people(input)$first_month, expected)
+  expect_true(is.na(safe_people(input)$diagnoses[6L]))
+  safe_ndjson(input, output, safe_key())
+  expect_identical(safe_people(output)$first_month, expected)
+  unlink(output)
+  safe_ndjson(input, output, safe_key(), dates = "year")
+  expect_identical(safe_people(output)$first_month, substr(expected, 1L, 4L))
+})
+
+test_that("suppression does not return columns that would undo it", {
+  d <- data.frame(id = 1:10, sex = "F", birth_year = 1940:1949, age = "80-89", dx = "A")
+  expect_message(out <- safe_suppress(d, c("sex", "age"), 5), "id, birth_year, dx")
+  expect_named(out, c("sex", "age"))
+  expect_equal(attr(out, "suppressed")$columns, c("id", "birth_year", "dx"))
+  expect_message(out <- safe_suppress(d, c("sex", "age"), 5, keep = "dx"), "id, birth_year")
+  expect_named(out, c("sex", "age", "dx"))
+  expect_no_message(safe_suppress(d[c("sex", "age")], c("sex", "age"), 5))
+  expect_error(safe_suppress(d, "sex", 5, keep = "other"), "keep")
 })

@@ -7,7 +7,10 @@
 safe_risk(data, keys, k = 5, sensitive = NULL)
 }
 \arguments{
-\item{data}{Data frame with \strong{one row per person}.}
+\item{data}{Data frame with \strong{one row per person}. Each selected column
+must have a unique name and one comparable value per row. Use vectors
+such as character, numeric, factor or Date. List, matrix and raw columns
+are unsupported. Numeric values are compared without formatting them.}
 
 \item{keys}{Names of the columns that an outsider could know.}
 

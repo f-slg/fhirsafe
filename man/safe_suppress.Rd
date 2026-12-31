@@ -4,18 +4,27 @@
 \alias{safe_suppress}
 \title{Hide rare combinations until every group has k people}
 \usage{
-safe_suppress(data, keys, k = 5)
+safe_suppress(data, keys, k = 5, keep = NULL)
 }
 \arguments{
-\item{data}{Data frame with \strong{one row per person}.}
+\item{data}{Data frame with \strong{one row per person}. Each selected column
+must have a unique name and one comparable value per row. Use vectors
+such as character, numeric, factor or Date. List, matrix and raw columns
+are unsupported. Numeric values are compared without formatting them.}
 
 \item{keys}{Names of the columns that an outsider could know.}
 
 \item{k}{Smallest group accepted.}
+
+\item{keep}{Names of other columns to return, such as a diagnosis. The
+columns that are neither in \code{keys} nor in \code{keep} are left out, with a
+message: a birth year next to a protected age group would undo the
+protection. The columns in \code{keep} are \strong{not} protected or measured.}
 }
 \value{
-\code{data} without the people left out, with the attribute \code{"suppressed"}:
-how many values were emptied in each key and how many people were left out.
+The \code{keys} and \code{keep} columns of \code{data} without the people left out,
+with the attribute \code{"suppressed"}: how many \code{values} were emptied in each
+key, how many \code{people} were left out and which \code{columns} were left out.
 Every group formed by \code{keys} has \code{k} people or more; no rows are returned
 when that is impossible.
 }

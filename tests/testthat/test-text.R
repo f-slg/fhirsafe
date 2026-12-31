@@ -61,3 +61,12 @@ test_that("any country works through words, prefixes, scripts and own rules", {
   expect_error(safe_rule("X", "("), "valid regular expression")
   expect_error(safe_rule("minus", "a"), "capital")
 })
+
+test_that("capital initials announce the number that follows", {
+  expect_equal(safe_text(c("HC 452136", "HC-452136", "HC452136", "MRN 452136", "DNI 45213678",
+                           "CI 45213678", "RUT 45213678", "hc 452136")),
+               c("HC [ID]", "HC-[ID]", "HC[ID]", "MRN [ID]", "DNI [ID]", "CI [ID]", "RUT [ID]", "hc [ID]"))
+  expect_equal(safe_text("Passport AB1234567"), "Passport [ID]")
+  same <- c("IC 452136", "PCR 452136", "cell count 250000")
+  expect_equal(safe_text(same), same)
+})

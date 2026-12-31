@@ -11,12 +11,22 @@ safe_people(file)
 }
 \value{
 Data frame with one row per Patient resource. \code{diagnoses} joins the
-distinct codes of the Condition resources, in order.
+distinct codes of the Condition resources, in order. \code{first_month}
+gives the earliest retained event month, the year alone when that is
+the available precision, or \code{NA} when no event date is available.
 }
 \description{
 Reads the output of \code{\link[=safe_ndjson]{safe_ndjson()}} and gathers what could single out each
 patient: sex, birth year, state, whether they died, month of the first event
 and diagnosis codes.
+}
+\details{
+A local link must point to a Patient and agree with any declared
+type. Dates come from encounter periods, observation and report
+effective dates or periods, condition onset, abatement and recording,
+procedure dates or periods, immunization occurrence, prescription
+authorship and allergy onset, recording or last occurrence. A date or
+period stored as the result of an observation is excluded.
 }
 \examples{
 input <- system.file("extdata", "synthetic.ndjson", package = "fhirsafe")

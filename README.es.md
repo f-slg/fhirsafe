@@ -13,10 +13,13 @@
 - **Lista cerrada.** Solo se queda lo que está en la lista. Nombres,
   identificadores, teléfonos, direcciones, textos, extensiones y cualquier
   campo inesperado se quitan, y un informe lo cuenta sin mostrar los valores.
-- **Los enlaces siguen funcionando.** Cada identidad se cambia por un código
-  hecho con una clave secreta (HMAC-SHA-256).
-- **Fechas más cortas.** Del nacimiento queda el año, y nada si la persona pasa
-  de 89 años; de las demás, año y mes.
+- **Enlaces locales.** Cada identidad se cambia por un código generado con
+  una clave secreta. Se retiran los enlaces cuyo tipo declarado contradice
+  el recurso de destino.
+- **Fechas más cortas.** Del nacimiento queda el año y de las demás fechas,
+  el año y el mes. Por defecto se retiran los años de nacimiento que implican
+  edades mayores de 89 y los rangos de observaciones con algún extremo que
+  supere ese límite en años explícitos.
 - **Notas escritas.** Se quitan. Si las necesitas, puedes conservarlas con los
   correos, los teléfonos y los números de identidad ocultos.
 - **Mide el riesgo.** Cuenta cuántas personas quedan solas en su grupo
@@ -51,15 +54,20 @@ safe_text("Historia clínica 1710034065, tel. 099 123 4567")
 personas <- safe_people("protegido.ndjson")     # una fila por paciente
 personas$edad <- safe_age(personas$birth_year, year = 2026)
 claves <- c("gender", "edad", "state")          # lo que alguien de fuera podría saber
-safe_risk(personas, claves, k = 5, sensitive = "diagnoses")
+riesgo <- safe_risk(personas, claves, k = 5, sensitive = "diagnoses")
+safe_protocol("protocolo.md", informe, riesgo, lang = "es", country = "EC")
 
 tabla <- safe_suppress(personas, claves, k = 5) # oculta combinaciones raras
-riesgo <- safe_risk(tabla, claves)
-safe_protocol("protocolo.md", informe, riesgo, lang = "es", country = "EC")
+if (nrow(tabla)) safe_risk(tabla, claves, k = 5)
 ```
 
-Con tan pocos pacientes ficticios, `safe_suppress()` no deja a nadie y las dos
-últimas líneas se detienen: usa un archivo con más personas.
+El protocolo documenta el riesgo antes de la supresión. El ejemplo contiene
+un solo paciente, así que `tabla` queda vacía al exigir `k = 5`.
+
+`safe_people()` calcula `first_month` a partir de las fechas de los eventos.
+Si una observación de enero de 2026 tiene como resultado una fecha de mayo
+de 1980, el mes de la observación sigue siendo enero de 2026. Si solo se
+conserva el año, el resultado mantiene esa precisión.
 
 ## Para cualquier país
 
@@ -79,8 +87,9 @@ vacunas, recetas, alergias, informes, profesionales, organizaciones y lugares.
 
 - **No encuentra nombres, direcciones ni fechas dentro de un texto.** Con
   `text = "mask"`, una persona debe revisar el resultado.
-- La descripción de los códigos (`Coding.display`) se conserva, con los números
-  ocultos. Si tu sistema escribe nombres ahí, se quedarán.
+- Se retira la descripción de las referencias (`Reference.display`) aunque
+  falte el enlace. Se conserva la descripción de los códigos (`Coding.display`)
+  con los números ocultos. Si tu sistema escribe nombres ahí, se quedarán.
 - El riesgo se mide solo con los datos que tú eliges, suponiendo que el atacante
   sabe que la persona está ahí. Olvidar uno da una falsa tranquilidad. No cubre
   textos, cruces con otras fuentes ni entregas repetidas.
