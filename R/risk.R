@@ -209,8 +209,13 @@ print.safe_risk <- function(x, ...) {
 #' Whoever is still in a small group at the end is left out.
 #'
 #' @inheritParams safe_risk
-#' @return `data` without the people left out, with the attribute `"suppressed"`:
-#'   how many values were emptied in each key and how many people were left out.
+#' @param keep Names of other columns to return, such as a diagnosis. The
+#'   columns that are neither in `keys` nor in `keep` are left out, with a
+#'   message: a birth year next to a protected age group would undo the
+#'   protection. The columns in `keep` are **not** protected or measured.
+#' @return The `keys` and `keep` columns of `data` without the people left out,
+#'   with the attribute `"suppressed"`: how many `values` were emptied in each
+#'   key, how many `people` were left out and which `columns` were left out.
 #'   Every group formed by `keys` has `k` people or more; no rows are returned
 #'   when that is impossible.
 #' @examples
@@ -218,8 +223,15 @@ print.safe_risk <- function(x, ...) {
 #'                      age = c(rep("30-39", 5), "90+", rep("40-49", 5)))
 #' safe_suppress(people, c("sex", "age"), k = 5)
 #' @export
-safe_suppress <- function(data, keys, k = 5) {
+safe_suppress <- function(data, keys, k = 5, keep = NULL) {
   check_table(data, keys, k)
+  if (length(keep)) check_columns(data, keep, "keep")
+  other <- setdiff(names(data), c(keys, keep))
+  if (length(other)) {
+    message("Columns left out: ", paste(other, collapse = ", "),
+            ". Name them in `keep` only if nobody outside could know them.")
+  }
+  data <- data[names(data) %in% c(keys, keep)]
   small <- function(d) {
     id <- classes(d, keys)
     tabulate(id)[id] < k
@@ -230,13 +242,13 @@ safe_suppress <- function(data, keys, k = 5) {
     if (!any(low)) break
     data[[key]][low] <- NA
   }
-  keep <- rep(TRUE, nrow(data))
+  stays <- rep(TRUE, nrow(data))
   # Leaving people out never makes another group smaller, so once is enough.
   low <- small(data)
-  keep[low] <- FALSE
-  data <- data[keep, , drop = FALSE]
-  emptied <- vapply(keys, function(x) sum(is.na(data[[x]]) & !is.na(before[[x]][keep])), numeric(1))
-  attr(data, "suppressed") <- list(values = emptied, people = sum(!keep))
+  stays[low] <- FALSE
+  data <- data[stays, , drop = FALSE]
+  emptied <- vapply(keys, function(x) sum(is.na(data[[x]]) & !is.na(before[[x]][stays])), numeric(1))
+  attr(data, "suppressed") <- list(values = emptied, people = sum(!stays), columns = other)
   data
 }
 
