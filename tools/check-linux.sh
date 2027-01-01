@@ -18,8 +18,13 @@ apt-get update -qq
 apt-get install -y -qq --no-install-recommends libssl-dev >/dev/null
 mkdir -p /tmp/w && cp -r /src/. /tmp/w && cd /tmp/w
 Rscript - <<'R'
+# Images of old R versions point to a frozen CRAN with an old testthat.
+repo <- getOption("repos")[["CRAN"]]
+if (getRversion() < "4.2")
+  options(repos = c(CRAN = sub("/[^/]+$", "/latest", repo)))
 needed <- c("testthat", "jsonlite", "openssl")
 missing <- setdiff(needed, rownames(installed.packages()))
+if (!"testthat" %in% missing && packageVersion("testthat") < "3.1.5") missing <- c(missing, "testthat")
 if (length(missing)) install.packages(missing, quiet = TRUE, Ncpus = 4L)
 stopifnot(all(vapply(needed, requireNamespace, NA, quietly = TRUE)))
 R
