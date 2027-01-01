@@ -37,6 +37,15 @@ medium and low ones. The serious ones and some of the medium ones are corrected 
 | `yr`, `yrs` and `anios` did not count as years | They count |
 | `cell count 250000` was masked as a telephone | Not masked |
 
+### Corrections of 1 January 2027 (`0f70acf`)
+
+Each failure that the README declared open now has a test in `tests/testthat`. Besides, in 13
+official HL7 R4 examples and the synthetic file, names, document numbers, ages and a date of 1930
+were written in every kept field. No name or document of 8 digits or more came out without
+`removed` or `review`. The numbers 95 and 97.5 pass in doses, frequencies and measurements with
+their unit, where they are not ages. The test was made by the same team that wrote the code: it
+is not an independent review.
+
 What is still open is in [Known failures](../README.md#known-failures). The table above was
 checked with both revisions.
 
