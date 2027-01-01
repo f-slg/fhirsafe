@@ -13,6 +13,7 @@ test_that("the pseudonym is HMAC-SHA-256 of type and id", {
   f <- tempfile()
   on.exit(unlink(f))
   writeLines(strrep("0b", 32), f)
+  Sys.chmod(f, "600")
   # Reference value computed independently with Python's hmac module.
   expect_equal(safe_id("Patient", "demo-p1", safe_key(f)), "4d440928d8f852ee053977785caa889077f271d1")
 })
@@ -30,4 +31,14 @@ test_that("a key file is created once, reused and never overwritten or shown", {
   writeLines("clave facil", f)
   expect_error(safe_key(f), "does not contain")
   expect_error(safe_id("Patient", "x", "clave"), "safe_key")
+})
+
+test_that("a key that other accounts can read gives a warning", {
+  skip_on_os("windows")
+  f <- tempfile()
+  on.exit(unlink(f))
+  safe_key(f, create = TRUE)
+  expect_no_warning(safe_key(f))
+  Sys.chmod(f, "644", use_umask = FALSE)
+  expect_warning(safe_key(f), "Other accounts")
 })

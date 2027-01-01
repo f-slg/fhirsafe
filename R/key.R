@@ -8,7 +8,7 @@
 #' @param file Path of the key file. With `NULL`, a key that lives only in this
 #'   session.
 #' @param create Create the file when it does not exist. An existing file is
-#'   never overwritten.
+#'   never overwritten. There is a warning when other accounts can use it.
 #' @return A `safe_key` object. Printing it does not show the key.
 #' @examples
 #' key <- safe_key()
@@ -20,6 +20,10 @@ safe_key <- function(file = NULL, create = FALSE) {
     stop("`file` must be one path.", call. = FALSE)
   }
   if (file.exists(file)) {
+    # In Windows the mode does not tell who can read the file.
+    if (.Platform$OS.type == "unix" && bitwAnd(as.integer(file.mode(file)), strtoi("077", 8L)) > 0L) {
+      warning("Other accounts can read or change the key file. Use Sys.chmod(file, \"600\").", call. = FALSE)
+    }
     hex <- trimws(readLines(file, n = 1L, warn = FALSE))
     if (length(hex) != 1L || !grepl("^[0-9a-f]{64}$", hex)) {
       stop("The key file does not contain a fhirsafe key.", call. = FALSE)

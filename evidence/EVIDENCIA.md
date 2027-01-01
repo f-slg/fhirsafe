@@ -37,6 +37,15 @@ medios y bajos. Los graves y parte de los medios están corregidos en `b85bc25`:
 | `yr`, `yrs` y `anios` no contaban como años | Cuentan |
 | `cell count 250000` se ocultaba como teléfono | No se oculta |
 
+### Correcciones del 1 de enero de 2027 (`0f70acf`)
+
+Cada fallo que el README declaraba abierto tiene ahora una prueba en `tests/testthat`. Además, en
+13 ejemplos oficiales de HL7 R4 y el archivo sintético se escribieron, en cada campo conservado,
+nombres, números de documento, edades y una fecha de 1930. Ningún nombre ni documento de 8 cifras
+o más salió sin `removed` o `review`. Los números 95 y 97,5 pasan en dosis, frecuencias y
+mediciones con su unidad, donde no son edades. La prueba la hizo el mismo equipo que escribió el
+código: no es una revisión independiente.
+
 Lo que sigue abierto está en [Fallos conocidos](../README.es.md#fallos-conocidos). La tabla de
 arriba se comprobó con las dos revisiones.
 

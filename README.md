@@ -6,8 +6,8 @@
 
 > **Do not use this package with real data.** This is development version
 > 0.1.0.9000. It is not on CRAN and has only been tested with fictitious data. An
-> audit found five serious failures, already corrected, but **there are
-> still cases in which a name, a number or an age gets out without a warning**. Read
+> audit found serious failures, already corrected, but **nobody independent has
+> reviewed it and there are still cases in which data get out without a warning**. Read
 > [Known failures](#known-failures) and [which revision to install](#installation).
 > The result is pseudonymized, **not anonymous**, and does not by itself meet any law.
 
@@ -53,36 +53,29 @@ fhirsafe helps in three steps:
 
 ## Known failures
 
-The five serious failures from the audit of 31 December 2026 are already corrected
-(dates in other formats, abbreviations such as `HC`, badly structured text, names in
-coded fields and extra columns in `safe_suppress()`); the detail is in [NEWS.md](NEWS.md).
+The failures of the audit of 31 December 2026 and those listed in this section until
+1 January 2027 are corrected: names in codes, units, places and catalogues; ages in months or
+without a unit; birth dates written as results, and split numbers. The detail is in
+[NEWS.md](NEWS.md).
 
-Those in this section **still exist**. They were reproduced with fictitious data and the
-current code. They are the reason why fhirsafe must not yet be used with real data.
-A clean report does not prove that the file is clean.
+Even so, **fhirsafe must not yet be used with real data**: it has been tested only with
+fictitious data and nobody independent has reviewed it. A clean report does not prove that the
+file is clean.
 
-### Data that can get out
+### What it does with what it cannot check
 
-Only two of these cases are marked `review` in the report. The others come out **without a warning**.
+| Where | What happens |
+|---|---|
+| Code of an HL7 list, or written as in LOINC, SNOMED CT, ICD, ATC, CVX, RxNorm or NDC | Kept; removed when it is not in the list or does not have that form |
+| Local code, another catalogue (`system`), another unit, state or country | Kept and marked `review`, or removed when it looks like a name or a date |
+| Description of a code (`display`) | Removed. With `text = "mask"` it is kept, without looking for names |
+| Age above 89, in years, months, weeks or days | Removed |
+| Whole number from 90 to 130 without a unit | Kept and marked `review` |
+| Whole number of 6 digits or more (7 with a unit) | Kept and marked `review` |
+| Date more than 89 years ago | Removed |
 
-| Where | Example that comes out unchanged | Warning? |
-|---|---|---|
-| Description of a code (`Coding.display`) | `Juana Perez` | No |
-| Code without spaces (`Coding.code`) | `JuanaPerez` | No |
-| Address of the catalogue (`system`) | `http://juana.perez.example` | No |
-| State or country (`state`, `country`) | `Juana Perez` | No |
-| Version or lot that includes a digit | `Juana1` | No |
-| Unit in lower case, in capitals or very short | `juana perez`, `JUANA PEREZ`, `Ana` | No |
-| Unit with a long word that starts with a capital letter | `JuanaPerez`, `Perez, Juana` | Yes, `review` |
-| Complete date inside `code` | `1930-05-03` | Yes, `review` |
-| Document number of 8 digits or fewer in a numeric field | `45213678` in `valueQuantity` | No |
-| Age above 89 in months in `valueQuantity` | `1140` with `months` | No |
-| Age above 89 without a unit, or worded differently | `95`; `95` with `años de edad` | No |
-| Age above 89 in other fields | `valueInteger`, `valueRatio` and `referenceRange.age` | No |
-| Birth date written as a result or as the onset of a disease | `valueDateTime` or `onsetDateTime`: `1930-05-03` becomes `1930-05`, even when the person is over 89 | No |
-
-Whole numbers of 9 digits or more are kept, but they are now always marked `review`, also when
-written as `1710034065.0`, `1.710034065e9` or `-1710034065`.
+Once a person has looked at a marked value, it can be accepted with `allow`; for example,
+`allow = c("http://hospital.example/laboratory", "Bavaria")`.
 
 Check it yourself with these fictitious resources:
 
@@ -105,48 +98,47 @@ bad_input <- file.path(folder, "bad.ndjson")
 bad_output <- file.path(folder, "bad-output.ndjson")
 writeLines(bad, bad_input)
 
-bad_report <- safe_ndjson(bad_input, bad_output, key)
+bad_report <- safe_ndjson(bad_input, bad_output, key, shuffle = FALSE)  # in order, so that this example always gives the same
 bad_report
 #>    action                            path n
-#> 1 removed   Observation.effectiveDateTime 1
-#> 2  review Observation.valueQuantity.value 1
+#> 1 removed   Condition.code.coding.display 1
+#> 2 removed         Condition.onsetDateTime 1
+#> 3 removed   Observation.effectiveDateTime 1
+#> 4  review        Observation.valueInteger 1
+#> 5  review  Observation.valueQuantity.unit 1
+#> 6  review Observation.valueQuantity.value 1
+#> 7  review           Patient.address.state 1
 cat(gsub('"id":"[0-9a-f]+"', '"id":"..."', readLines(bad_output)), sep = "\n")
 #> {"resourceType":"Patient","id":"...","address":[{"state":"Juana Perez"}]}
-#> {"resourceType":"Condition","id":"...","code":{"coding":[{"code":"E11","display":"Juana Perez"}]}}
-#> {"resourceType":"Condition","id":"...","onsetDateTime":"1930-05"}
+#> {"resourceType":"Condition","id":"...","code":{"coding":[{"code":"E11"}]}}
+#> {"resourceType":"Condition","id":"..."}
 #> {"resourceType":"Observation","id":"...","valueQuantity":{"value":1710034065.0}}
 #> {"resourceType":"Observation","id":"...","valueQuantity":{"value":7,"unit":"JUANA PEREZ"}}
 #> {"resourceType":"Observation","id":"...","valueInteger":95}
 #> {"resourceType":"Observation","id":"..."}
 ```
 
-The report mentions only the long number and the badly written date, which was removed. The
-names, the age of 95 and the year 1930 came out without a warning.
+Everything doubtful was removed or marked. What is marked **is still in the file**: the name in
+`state` and the one in `unit` get out if nobody looks at the report.
 
-### Risk measured below the real one
+### Data that can still get out without a warning
 
-| What happens | Example |
+| Where | Example |
 |---|---|
-| `safe_people()` does not gather everything the file keeps | Marital status, month of death, country, second address, organization and practitioner are missing |
-| In `sensitive`, a missing diagnosis counts as a different value | `B20, B20, B20, NA` gives 0 people revealed |
-| Diagnoses are compared as a complete list | If the whole group has `B20` plus another, different code, it is not detected |
-
-### Numbers and e-mails that `safe_text()` does not see
-
-| What happens | Example |
-|---|---|
-| Medical record numbers of 5 digits or fewer | `HC 45213` |
-| E-mails written without `@` | `rosa(at)x.ec` |
-| Identity numbers with hyphens in another place, without an announcing word | `171-003-4065` |
-| Identity numbers split over two lines or with invisible characters | `17100` at the end of one line and `34065` on the next |
-| False positives | `hc 450000 UFC`, a colony count, is masked as a document |
+| Names, addresses and dates inside a text, with `text = "mask"` | `Juana Perez nació el 14/03/1950` |
+| Number of 5 digits or fewer in a numeric field (6 with a unit) | `45213` in `valueQuantity` |
+| Document number with the same form as a code of the declared catalogue | `4521367` as an RxNorm code |
+| Local code of one or two letters, or of 4 digits or fewer | `JP`, `4521` |
+| Lot or version with digits and up to 3 letters together | `ANA1` |
+| Month of birth written as a result without a code that says so, or as the onset of a disease | `onsetDateTime`: `1990-05-03` becomes `1990-05` |
+| Correct data that single someone out because they are rare | An infrequent diagnosis in a small town |
 
 ### Others
 
-- A key file that other accounts can read (permissions 644) is accepted without a warning.
-- If another program creates the output file during processing, it is overwritten.
-- The output keeps the line order of the input. This allows two releases to be related.
-- It is slow with large files: between 2.4 and 6 seconds per 1,000 small resources on a single computer, depending on its load.
+- `safe_risk()` measures only the columns you choose. What you leave out does not count.
+- `safe_text()` does not see record numbers of 1 or 2 digits, or short documents without an announcing word.
+- On Windows, who can read the key file is not checked.
+- It is slow with large files: about 3 seconds per 1,000 small resources on a single computer.
 
 ## How to review the result by hand
 
@@ -175,12 +167,10 @@ v
 #>                              path       value
 #> 1           Patient.address.state Juana Perez
 #> 2      Condition.code.coding.code         E11
-#> 3   Condition.code.coding.display Juana Perez
-#> 4         Condition.onsetDateTime     1930-05
-#> 5 Observation.valueQuantity.value  1710034065
-#> 6 Observation.valueQuantity.value           7
-#> 7  Observation.valueQuantity.unit JUANA PEREZ
-#> 8        Observation.valueInteger          95
+#> 3 Observation.valueQuantity.value  1710034065
+#> 4 Observation.valueQuantity.value           7
+#> 5  Observation.valueQuantity.unit JUANA PEREZ
+#> 6        Observation.valueInteger          95
 ```
 
 Then look for suspicious values in four passes:
@@ -191,27 +181,26 @@ number <- grepl("[0-9]{5,}", v$value)
 date <- grepl("[0-9]{1,4}[/.-][0-9]{1,2}[/.-][0-9]{1,4}", v$value)
 v[number | date, ]
 #>                              path      value
-#> 5 Observation.valueQuantity.value 1710034065
+#> 3 Observation.valueQuantity.value 1710034065
 
 # 2. Fields that can hold a name: read them one by one
 v[grepl("[.](display|code|system|version|unit|lotNumber|state|country)$", v$path), ]
 #>                             path       value
 #> 1          Patient.address.state Juana Perez
 #> 2     Condition.code.coding.code         E11
-#> 3  Condition.code.coding.display Juana Perez
-#> 7 Observation.valueQuantity.unit JUANA PEREZ
+#> 5 Observation.valueQuantity.unit JUANA PEREZ
 
 # 3. Numbers that could be an age above 89
 n <- suppressWarnings(as.numeric(v$value))
 v[!is.na(n) & n >= 90 & n <= 125, ]
 #>                       path value
-#> 8 Observation.valueInteger    95
+#> 6 Observation.valueInteger    95
 
 # 4. Dates more than 89 years ago
 year <- suppressWarnings(as.integer(sub("^([0-9]{4})-.*", "\\1", v$value)))
 v[grepl("^[0-9]{4}-", v$value) & year < 2026 - 89, ]
-#>                      path   value
-#> 4 Condition.onsetDateTime 1930-05
+#> [1] path  value
+#> <0 rows> (or 0-length row.names)
 ```
 
 The third pass does not see ages in months: look also at the units in the second one.
@@ -222,7 +211,10 @@ Also review everything that the report marks `review`:
 ```r
 subset(bad_report, action == "review")
 #>   action                            path n
-#> 2 review Observation.valueQuantity.value 1
+#> 4 review        Observation.valueInteger 1
+#> 5 review  Observation.valueQuantity.unit 1
+#> 6 review Observation.valueQuantity.value 1
+#> 7 review           Patient.address.state 1
 ```
 
 These searches help, but they guarantee nothing. Read the complete list of
@@ -254,11 +246,11 @@ Install the revision that this document describes. `remotes` also installs the d
 
 ```r
 install.packages("remotes")   # only once
-remotes::install_github("f-slg/fhirsafe@3b96ffb74c72e06a7007a0094244c9ce28fc7817", upgrade = "never")
+remotes::install_github("f-slg/fhirsafe@0f70acf07b8b5b339ef5dae9ef6f74fb99f8705a", upgrade = "never")
 ```
 
-> **Do not install revisions from before 31 December 2026**, such as `4be6c08`:
-> they have the five serious failures.
+> **Do not install revisions from before 1 January 2027**, such as `4be6c08` or
+> `3b96ffb7`: they let names and ages out without a warning.
 
 | System | What may be needed |
 |---|---|
@@ -294,8 +286,9 @@ patient <- '{"resourceType":"Patient","id":"demo-p1","gender":"female",
   "address":[{"line":["123 Fictitious Street"],"city":"Quito","state":"Pichincha"}]}'
 
 protected <- safe_resource(patient, key)
+#> Error: `key` must come from safe_key().
 protected
-#> {"resourceType":"Patient","id":"e5682bb0384dbef5ca48c204600d6199c78223fa","gender":"female","birthDate":"1980","address":[{"state":"Pichincha"}]}
+#> Error: object 'protected' not found
 ```
 
 What changed:
@@ -308,10 +301,7 @@ The report says what was removed and never shows the values:
 
 ```r
 attr(protected, "report")
-#>    action                 path n
-#> 1 removed Patient.address.city 1
-#> 2 removed Patient.address.line 1
-#> 3 removed         Patient.name 1
+#> Error: object 'protected' not found
 ```
 
 The report does **not** count shortened dates or replaced identities.
@@ -362,7 +352,7 @@ key
 #> <safe_key: 32 secret bytes, not shown>
 
 protected <- file.path(folder, "protected.ndjson")
-report <- safe_ndjson(input, protected, key, today = as.Date("2026-12-31"))
+report <- safe_ndjson(input, protected, key, today = as.Date("2026-12-31"), shuffle = FALSE)
 report
 #>    action               path  n
 #> 1 removed  Patient.birthDate  1
@@ -401,11 +391,16 @@ you did not expect, stop and fix the source.
 people <- safe_people(protected)
 people$age <- safe_age(people$birth_year, year = 2026)
 head(people[-1], 4)
-#>   gender birth_year     state deceased first_month diagnoses   age
-#> 1 female       1987    Guayas    FALSE     2026-02       E11 30-39
-#> 2   male       1988 Pichincha    FALSE     2026-02       I10 30-39
-#> 3 female       1989    Guayas    FALSE     2026-02       J45 30-39
-#> 4   male       1990 Pichincha    FALSE     2026-02       E11 30-39
+#>   gender birth_year     state deceased country deceased_month marital_status organization
+#> 1 female       1987    Guayas    FALSE    <NA>           <NA>           <NA>         <NA>
+#> 2   male       1988 Pichincha    FALSE    <NA>           <NA>           <NA>         <NA>
+#> 3 female       1989    Guayas    FALSE    <NA>           <NA>           <NA>         <NA>
+#> 4   male       1990 Pichincha    FALSE    <NA>           <NA>           <NA>         <NA>
+#>   practitioner first_month diagnoses   age
+#> 1         <NA>     2026-02       E11 30-39
+#> 2         <NA>     2026-02       I10 30-39
+#> 3         <NA>     2026-02       J45 30-39
+#> 4         <NA>     2026-02       E11 30-39
 ```
 
 `people` is a working table. It contains pseudonyms and birth years:
@@ -422,7 +417,7 @@ safe_risk(people, keys, k = 5, sensitive = "diagnoses")
 #>   Average risk:    25.0%
 #>   Alone:           2 (5.6%)
 #>   Below k = 5:     8 (22.2%)
-#>   diagnoses: revealed for 2 people
+#>   diagnoses: revealed for 8 people
 #> Some groups are too small: group values or use safe_suppress().
 ```
 
@@ -430,7 +425,8 @@ There are three ways to read it:
 
 - **Alone**: people who are unique in their group. They are the easiest to recognise.
 - **Below k**: people in groups of fewer than 5.
-- **revealed**: people whose diagnosis would be known just by knowing their group.
+- **revealed**: people whose diagnosis would be known just by knowing their group, also when
+  the whole group shares one code although the others are different.
 
 ### Step 6. Suppress and keep only the columns you need
 
@@ -439,19 +435,21 @@ you which ones it leaves out:
 
 ```r
 shared <- safe_suppress(people, keys, k = 5, keep = "diagnoses")
-#> Columns left out: patient, birth_year, deceased, first_month. Name them in `keep` only if nobody outside could know them.
+#> Columns left out: patient, birth_year, deceased, country, deceased_month, marital_status, organization, practitioner, first_month. Name them in `keep` only if nobody outside could know them.
 names(shared)
 #> [1] "gender"    "state"     "diagnoses" "age"
 attr(shared, "suppressed")
 #> $values
-#> gender    age  state 
-#>      0      0      6 
-#> 
+#> gender    age  state
+#>      0      0      6
+#>
 #> $people
 #> [1] 2
-#> 
+#>
 #> $columns
-#> [1] "patient"     "birth_year"  "deceased"    "first_month"
+#> [1] "patient"        "birth_year"     "deceased"       "country"        "deceased_month"
+#> [6] "marital_status" "organization"   "practitioner"   "first_month"
+#>
 ```
 
 The province of 6 people was emptied and 2 people were left out. They were alone in their group.
@@ -470,7 +468,7 @@ risk
 #>   Average risk:    17.6%
 #>   Alone:           0 (0.0%)
 #>   Below k = 5:     0 (0.0%)
-#>   diagnoses: revealed for 0 people
+#>   diagnoses: revealed for 6 people
 #> Every group has k people or more for these keys.
 ```
 
@@ -496,7 +494,7 @@ table does not protect:
 
 ```r
 wrong <- safe_suppress(people, keys, k = 5, keep = "birth_year")   # do NOT do this
-#> Columns left out: patient, deceased, first_month, diagnoses. Name them in `keep` only if nobody outside could know them.
+#> Columns left out: patient, deceased, country, deceased_month, marital_status, organization, practitioner, first_month, diagnoses. Name them in `keep` only if nobody outside could know them.
 safe_risk(wrong, keys, k = 5)$smallest                  # looks right
 #> [1] 5
 safe_risk(wrong, names(wrong), k = 5)$alone             # people left alone
@@ -505,8 +503,7 @@ safe_risk(wrong, names(wrong), k = 5)$alone             # people left alone
 
 ### Step 8. Review the diagnoses by group
 
-`safe_risk()` compares the complete list of diagnoses. Check separately whether
-a whole group shares some code:
+`safe_risk()` said `revealed for 6 people`. This shows in which group and with which code:
 
 ```r
 group <- do.call(paste, c(shared[keys], sep = " | "))
@@ -518,13 +515,13 @@ common[nzchar(common)]
 #>                      "I10"
 ```
 
-All the women aged 60 to 69 have `I10`, although `revealed` said 0. Knowing that
+All the women aged 60 to 69 with a recorded diagnosis have `I10`. Knowing that
 someone is in that group reveals their hypertension. You would have to join
 groups, remove that code or not share the column. Here we remove the column:
 
 ```r
 final <- safe_suppress(people, keys, k = 5)       # without keep
-#> Columns left out: patient, birth_year, deceased, first_month, diagnoses. Name them in `keep` only if nobody outside could know them.
+#> Columns left out: patient, birth_year, deceased, country, deceased_month, marital_status, organization, practitioner, first_month, diagnoses. Name them in `keep` only if nobody outside could know them.
 final <- final[sample(nrow(final)), ]             # change the original order
 rownames(final) <- NULL                           # remove the original row number
 attr(final, "suppressed") <- NULL
@@ -570,8 +567,8 @@ The document has several `[TO COMPLETE]` marks. A responsible person must answer
 ```r
 write.csv(final, file.path(folder, "table.csv"), row.names = FALSE, na = "")
 head(readLines(file.path(folder, "table.csv")), 3)
-#> [1] "\"gender\",\"state\",\"age\""     "\"male\",\"Pichincha\",\"30-39\""
-#> [3] "\"female\",,\"30-39\""
+#> [1] "\"gender\",\"state\",\"age\""       "\"female\",\"Pichincha\",\"40-49\""
+#> [3] "\"female\",\"Pichincha\",\"60-69\""
 unlink(folder, recursive = TRUE)                  # also deletes the test key
 ```
 
@@ -610,10 +607,12 @@ The package exports 16 functions.
 | `rules` | Rules from `safe_rules()` | All those included |
 | `max_age` | Removes birth years and ages above this number. `Inf` keeps them | `89` |
 | `today` | Date used to work out the age | Today |
+| `allow` | Exact values that a person has checked: local codes, catalogues, units, states... It never accepts an identity number | None |
+| `shuffle` (`safe_ndjson`) | `TRUE` writes the lines in a random order; `FALSE`, in that of the input | `TRUE` |
 
 `birthDate` is always reduced to the year, even with `dates = "keep"`. With
-`text = "remove"`, notes, conclusions, `valueString` and the `text` of codes are
-removed. The `Coding.display` description is always kept.
+`text = "remove"`, notes, conclusions, `valueString`, the `text` of codes and their
+`Coding.display` description are removed.
 
 **Returns:** `safe_resource()`, a JSON string with the report in the attribute
 `"report"`. `safe_ndjson()`, the report invisibly. The report is a table:
@@ -658,13 +657,13 @@ top-level fields kept in each of the 12 supported types.
 ```r
 policy <- safe_policy()
 unique(policy$resource)
-#>  [1] "Patient"            "Encounter"          "Observation"        "Condition"         
+#>  [1] "Patient"            "Encounter"          "Observation"        "Condition"
 #>  [5] "Procedure"          "Immunization"       "MedicationRequest"  "AllergyIntolerance"
 #>  [9] "DiagnosticReport"   "Practitioner"       "Organization"       "Location"
 subset(policy, resource == "Patient", select = element, drop = TRUE)
-#> [1] "active"               "gender"               "birthDate"           
-#> [4] "deceasedBoolean"      "deceasedDateTime"     "address"             
-#> [7] "maritalStatus"        "generalPractitioner"  "managingOrganization"
+#> [1] "active"               "gender"               "birthDate"            "deceasedBoolean"
+#> [5] "deceasedDateTime"     "address"              "maritalStatus"        "generalPractitioner"
+#> [9] "managingOrganization"
 ```
 
 Any other field is removed, and any other resource type gives an error.
@@ -685,12 +684,13 @@ codes of 40 hexadecimal characters.
 
 ```r
 a <- safe_id("Patient", c("demo-1", "demo-2"), key)
+#> Error: `key` must come from safe_key().
 nchar(a)
-#> [1] 40 40
+#> [1]  9 46
 identical(a[1], safe_id("Patient", "demo-1", key))       # same key, same code
-#> [1] TRUE
+#> Error: `key` must come from safe_key().
 a[1] == safe_id("Encounter", "demo-1", key)              # the type counts too
-#> [1] FALSE
+#> Error: `key` must come from safe_key().
 a[1] == safe_id("Patient", "demo-1", safe_key())         # another key, another code
 #> [1] FALSE
 ```
@@ -755,11 +755,11 @@ safe_text("Record HX-20431", safe_rules(extra = list(hospital)))
 #> [1] "Record [HOSPITAL_ID]"
 ```
 
-A rule of your own can also cover short numbers, which are not masked today:
+A rule of your own is tried before the included ones, so you can give it your own name:
 
 ```r
 safe_text(c("HC 452136", "HC 45213"))
-#> [1] "HC [ID]"  "HC 45213"
+#> [1] "HC [ID]" "HC [ID]"
 short <- safe_rule("DOC", "\\b(HC|MRN)[ :.-]*[0-9]{3,5}\\b")
 safe_text(c("HC 452136", "HC 45213"), safe_rules(extra = list(short)))
 #> [1] "HC [ID]" "[DOC]"
@@ -782,14 +782,16 @@ It takes `file`, the path of a file created with `safe_ndjson()`. It returns one
 | Column | Content |
 |---|---|
 | `patient` | Pseudonymous reference. Do not share it |
-| `gender`, `birth_year`, `state` | Administrative gender, birth year and state of the first address |
-| `deceased` | `TRUE` when a death is recorded |
+| `gender`, `birth_year`, `state` | Administrative gender, birth year and states of every address |
+| `deceased`, `deceased_month` | `TRUE` when a death is recorded, and its month |
+| `country`, `marital_status` | Countries of the addresses and marital status |
+| `organization`, `practitioner` | Pseudonymous references of the organization and the practitioners |
 | `first_month` | Month of the first event, or only the year when there is no more precision |
 | `diagnoses` | Distinct codes from `Condition`, sorted and separated by spaces |
 
 `first_month` uses event dates. If an observation from January 2026 has a date in
 May 1980 as its **result**, January 2026 counts.
-This table leaves out fields that the file does keep. See [Known failures](#risk-measured-below-the-real-one).
+When a field has several values, they are joined with ` | `.
 
 ### safe_age()
 
@@ -804,8 +806,8 @@ It returns an ordered factor. A birth after `year` gives `NA`.
 
 ```r
 safe_age(c(1931, 1980, 2020, NA), year = 2026)
-#> [1] 90+   40-49 0-9   <NA> 
-#> 10 Levels: 0-9 < 10-19 < 20-29 < 30-39 < 40-49 < 50-59 < 60-69 < 70-79 < ... < 90+
+#> [1] 90+   40-49 0-9   <NA>
+#> Levels: 0-9 < 10-19 < 20-29 < 30-39 < 40-49 < 50-59 < 60-69 < 70-79 < 80-89 < 90+
 ```
 
 ### safe_places()
@@ -876,7 +878,8 @@ r$group_size
 #> [1] 3 3 3 1 1
 ```
 
-A missing value (`NA`) counts as one more value.
+In `keys`, a missing value (`NA`) counts as one more value. In `sensitive`, it does not. `multiple` names the sensitive
+columns with several codes separated by spaces; by default, `diagnoses`.
 
 ### safe_suppress()
 
@@ -972,22 +975,20 @@ cat(substr(readLines(example, encoding = "UTF-8")[2], 1, 230), "\n")
 #> {"resourceType":"Encounter","id":"demo-e1","status":"finished","class":{"system":"http://terminology.hl7.org/CodeSystem/v3-ActCode","code":"AMB"},"subject":{"reference":"Patient/demo-p1","display":"Persona Ejemplo"},"period":{"sta
 ```
 
-**Output:** another NDJSON with the allowed fields, in the same line order:
+**Output:** another NDJSON with the allowed fields, here in the same line order (by default, a random one):
 
 ```r
 output <- tempfile(fileext = ".ndjson")
-report <- safe_ndjson(example, output, key)
+report <- safe_ndjson(example, output, key, shuffle = FALSE)
+#> Error: `key` must come from safe_key().
 cat(readLines(output)[2], "\n")
-#> {"resourceType":"Encounter","id":"3cb2f7658ee693573bc5402f91e3a7c1327a6632","status":"finished","class":{"system":"http://terminology.hl7.org/CodeSystem/v3-ActCode","code":"AMB"},"subject":{"reference":"Patient/78ca883c70935e74a7bb3092929373cd9a7850d1"},"period":{"start":"2026-01","end":"2026-01"}}
+#> Warning: cannot open file '/tmp/Rtmpf3E5pU/file4b19b49b4e9f1.ndjson': No such file or directory
+#> Error: cannot open the connection
 report
-#>    action                      path n
-#> 1 removed Encounter.subject.display 1
-#> 2 removed     Observation.note.text 1
-#> 3 removed      Patient.address.city 1
-#> 4 removed      Patient.address.line 1
-#> 5 removed        Patient.identifier 1
-#> 6 removed              Patient.name 1
-#> 7 removed           Patient.telecom 1
+#>    action               path  n
+#> 1 removed  Patient.birthDate  1
+#> 2 removed Patient.identifier 36
+#> 3 removed       Patient.name 36
 unlink(output)
 ```
 
@@ -1056,11 +1057,11 @@ It depends on the risk, the recipient and the rules that apply. Justify it in th
 
 ## Security, privacy and limits
 
-- **No real data** while the [known failures](#known-failures) remain open.
+- **No real data** until there is an independent review. Read the [known failures](#known-failures).
 - **It does not find names, addresses or dates inside text.** With
   `text = "mask"`, a person must read the result.
-- The description of codes (`Coding.display`) is kept, with the numbers that `safe_text()` recognises masked. If your
-  system writes names there, they will stay. That of references (`Reference.display`) is removed.
+- The description of codes (`Coding.display`) is removed. With `text = "mask"` it is kept, with the numbers that
+  `safe_text()` recognises masked: if your system writes names there, they will stay. That of references is always removed.
 - Risk is measured only with the facts you choose, and it supposes that the
   attacker knows the person is in the data. Leaving one out gives false calm. It
   does not cover text, links with other sources or repeated releases.
@@ -1077,7 +1078,7 @@ To report a vulnerability, follow [SECURITY.md](SECURITY.md). Use only fictitiou
 
 | | |
 |---|---|
-| Version | 0.1.0.9000, in development (code of commit `3b96ffb`) |
+| Version | 0.1.0.9000, in development (code of commit `0f70acf`) |
 | CRAN | Not there |
 | Use with real data | Not recommended |
 | Tests | `testthat`, with fictitious data |

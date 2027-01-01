@@ -17,8 +17,9 @@ the available precision, or \code{NA} when no event date is available.
 }
 \description{
 Reads the output of \code{\link[=safe_ndjson]{safe_ndjson()}} and gathers what could single out each
-patient: sex, birth year, state, whether they died, month of the first event
-and diagnosis codes.
+patient: sex, birth year, states and countries of every address, whether and
+when they died, marital status, organization, practitioners, month of the
+first event and diagnosis codes. Several values are joined with \code{|}.
 }
 \details{
 A local link must point to a Patient and agree with any declared

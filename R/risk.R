@@ -1,6 +1,7 @@
 # Dates that describe an event in each supported resource. An observation
 # result can itself be a date or period unrelated to the event's timing.
 event_fields <- list(
+  Patient = "deceasedDateTime",
   Encounter = "period",
   Observation = c("effectiveDateTime", "effectivePeriod"),
   DiagnosticReport = c("effectiveDateTime", "effectivePeriod"),
@@ -30,8 +31,9 @@ event_month <- function(resource) {
 #' One row per person from a protected file
 #'
 #' Reads the output of [safe_ndjson()] and gathers what could single out each
-#' patient: sex, birth year, state, whether they died, month of the first event
-#' and diagnosis codes.
+#' patient: sex, birth year, states and countries of every address, whether and
+#' when they died, marital status, organization, practitioners, month of the
+#' first event and diagnosis codes. Several values are joined with ` | `.
 #'
 #' @param file Path of a protected NDJSON file.
 #' @return Data frame with one row per Patient resource. `diagnoses` joins the
@@ -55,6 +57,17 @@ event_month <- function(resource) {
 safe_people <- function(file) {
   if (!file.exists(file)) stop("`file` does not exist.", call. = FALSE)
   one <- function(x) if (is.null(x)) NA_character_ else as.character(x)
+  # Everything that the file says of a person, not only the first value.
+  join <- function(x) {
+    x <- sort(unique(as.character(unlist(x))), method = "radix")
+    if (length(x)) paste(x, collapse = " | ") else NA_character_
+  }
+  places <- function(r, field) join(lapply(r[["address"]], function(a) a[[field]]))
+  codes_of <- function(concepts) join(lapply(concepts, function(x) lapply(x[["coding"]], function(k) k[["code"]])))
+  links <- function(x) join(lapply(x, function(l) {
+    to <- local_reference(l)
+    if (!is.null(to)) paste0(to$type, "/", to$id)
+  }))
   people <- events <- codes <- list()
   con <- file(file, "rb")
   on.exit(close(con))
@@ -70,7 +83,11 @@ safe_people <- function(file) {
       people[[length(people) + 1L]] <- data.frame(
         patient = paste0("Patient/", r[["id"]]), gender = one(r$gender),
         birth_year = suppressWarnings(as.integer(substr(one(r$birthDate), 1L, 4L))),
-        state = if (length(r$address)) one(r$address[[1L]]$state) else NA_character_, deceased = dead)
+        state = places(r, "state"), deceased = dead, country = places(r, "country"),
+        deceased_month = one(event_month(list(resourceType = "Patient", deceasedDateTime = r[["deceasedDateTime"]]))),
+        marital_status = codes_of(list(r[["maritalStatus"]])),
+        organization = links(list(r[["managingOrganization"]])),
+        practitioner = links(r[["generalPractitioner"]]))
       next
     }
     target <- if (is.null(r[["subject"]])) r[["patient"]] else r[["subject"]]
@@ -151,7 +168,10 @@ classes <- function(data, keys) {
 #' @param k Smallest group accepted.
 #' @param sensitive Names of columns that must not be inferred, such as a
 #'   diagnosis. When everybody in a group has the same value, belonging to the
-#'   group reveals it.
+#'   group reveals it. Missing values do not count as a different one.
+#' @param multiple Columns of `sensitive` with several codes separated by
+#'   spaces, as `diagnoses` of [safe_people()]. One code shared by the whole
+#'   group is also revealed, although the other codes are different.
 #' @return A `safe_risk` object: a list with `people`, `groups`, `smallest`,
 #'   `alone`, `below_k`, `highest_risk`, `average_risk`, `sensitive` (a data
 #'   frame) and `group_size`, the size of the group of each row.
@@ -163,18 +183,30 @@ classes <- function(data, keys) {
 #'                      illness = c("A", "B", "A", "C", "C"))
 #' safe_risk(people, c("sex", "age"), k = 3, sensitive = "illness")
 #' @export
-safe_risk <- function(data, keys, k = 5, sensitive = NULL) {
+safe_risk <- function(data, keys, k = 5, sensitive = NULL, multiple = intersect("diagnoses", sensitive)) {
   check_table(data, keys, k)
   if (length(sensitive)) check_columns(data, sensitive, "sensitive")
   if (any(sensitive %in% keys)) {
     stop("`sensitive` must name columns of `data` that are not in `keys`.", call. = FALSE)
+  }
+  if (length(setdiff(multiple, sensitive)) && !missing(multiple)) {
+    stop("`multiple` must name columns in `sensitive`.", call. = FALSE)
   }
   id <- classes(data, keys)
   size <- tabulate(id)
   each <- size[id]
   hidden <- lapply(sensitive, function(s) {
     v <- data[[s]]
-    distinct <- as.vector(tapply(v, id, function(x) length(unique(x))))
+    # A missing value is not another diagnosis: whoever belongs to a group
+    # with B20, B20 and a missing value has B20 or nothing known.
+    distinct <- as.vector(tapply(v, id, function(x) max(1L, length(unique(x[!is.na(x)])))))
+    if (s %in% multiple) {
+      shared <- as.vector(tapply(as.character(v), id, function(x) {
+        x <- lapply(strsplit(x[!is.na(x)], " ", fixed = TRUE), unique)
+        length(x) > 0L && any(table(unlist(x)) == length(x))
+      }))
+      distinct[shared] <- 1L
+    }
     data.frame(column = s, fewest_values = min(distinct), people_revealed = sum(distinct[id] == 1L))
   })
   structure(list(
