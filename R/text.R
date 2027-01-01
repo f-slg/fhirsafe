@@ -32,6 +32,15 @@ phone_word <- paste0("(?:t[e\u00e9]l[e\u00e9]?(?:f|ph)on[eo]?|tel|tlf|phone|mobi
                      "celular|cell(?! count)|whatsapp|fax|handy)")
 near <- function(words) paste0("(?i)(?<![[:alpha:]])", words, "[^0-9]{0,20}$")
 
+# Words that announce only a medical record, so that a short number is enough.
+record_word <- paste0("(?<![[:alpha:]])(?:(?i:historia cl[i\u00ed]nica|medical record|patient (?:id|no\\.?|number)|",
+                      "mrn|prontu[a\u00e1]rio)|H\\.? ?C\\.?(?: ?[UL]\\.?)?)")
+# A count of colonies or a measure, not a document.
+not_measure <- "(?![ ]*(?i:(?:ufc|cfu|mg|ml|mm|kg|colonias)\\b|g/|%))"
+
+# Characters that are not seen and can split a number or a word.
+unseen <- intToUtf8(c(0x00AD, 0x061C, 0x180E, 0x200B:0x200F, 0x202A:0x202E, 0x2060:0x2064, 0x2066:0x2069, 0xFEFF), multiple = TRUE)
+
 # Digits of other scripts, wide spaces and special hyphens, one for one.
 plain <- local({
   zero <- c(0x0660, 0x06F0, 0x0966, 0x09E6, 0x0E50, 0xFF10)
@@ -82,6 +91,9 @@ rule <- function(type, country, pattern, check = NULL, context = "fail") {
 # Order matters: the first rule that matches takes the text.
 built_in <- function() list(
   rule("EMAIL", "any", "[[:alnum:]._%+-]+@[[:alnum:]-]+(?:\\.[[:alnum:]-]+)+", context = "never"),
+  # rosa(at)x.ec, rosa [arroba] x [punto] ec
+  rule("EMAIL", "any", paste0("(?i)[[:alnum:]._%+-]+(?:\\s*[(\\[{]\\s*(?:at|arroba|@)\\s*[)\\]}]\\s*|\\s+arroba\\s+)[[:alnum:]-]+",
+                              "(?:(?:\\.|\\s*[(\\[{]\\s*(?:dot|punto|ponto|\\.)\\s*[)\\]}]\\s*|\\s+punto\\s+)[[:alnum:]-]+)+"), context = "never"),
   rule("PHONE", "any", "(?<![0-9+])(?:\\+|00)[1-9](?:[ .()-]{0,2}[0-9]){7,14}(?![0-9])", context = "never"),
   rule("FR_NIR", "FR", "(?<![0-9])[1-478] ?[0-9]{2} ?[0-9]{2} ?(?:[0-9]{2}|2[AB]) ?[0-9]{3} ?[0-9]{3} ?[0-9]{2}(?![0-9])", check_nir),
   rule("MX_CURP", "MX", "(?<![[:alnum:]])[A-Z]{4}[0-9]{6}[HMX][A-Z]{5}[A-Z0-9][0-9](?![[:alnum:]])", context = "never"),
@@ -92,13 +104,16 @@ built_in <- function() list(
   rule("BR_CPF", "BR", "(?<![0-9])[0-9]{3}\\.?[0-9]{3}\\.?[0-9]{3}[- ]?[0-9]{2}(?![0-9])", check_cpf),
   rule("AR_CUIT", "AR", "(?<![0-9])(?:2[03-7]|3[034])[- ]?[0-9]{8}[- ]?[0-9](?![0-9])", check_cuit),
   rule("EC_CI", "EC", "(?<![0-9])[0-9]{9}[ -]?[0-9](?![0-9])", safe_is_cedula),
+  # With hyphens in other places or cut at the end of a line.
+  rule("EC_CI", "EC", "(?<![0-9-])[0-9](?:(?:-|-?[ ]*\\r?\\n[ ]*)?[0-9]){9}(?![0-9-])", safe_is_cedula),
   rule("GB_NHS", "GB", "(?<![0-9])[0-9]{3}[ -]?[0-9]{3}[ -]?[0-9]{4}(?![0-9])", check_nhs),
   rule("ES_ID", "ES", "(?<![[:alnum:]])(?:[0-9]{8}|[XYZ][ -]?[0-9]{7})[ -]?[TRWAGMYFPDXBNJZSQVHLCKE](?![[:alnum:]])", check_es),
   rule("US_SSN", "US", "(?<![0-9-])(?!000|666|9)[0-9]{3}-(?!00)[0-9]{2}-(?!0000)[0-9]{4}(?![0-9-])", context = "never"),
   rule("CL_RUT", "CL", "(?<![0-9.])[0-9]{1,2}(?:\\.[0-9]{3}){2}-[0-9Kk](?![[:alnum:]])|(?<![0-9])[0-9]{7,8}-[0-9Kk](?![[:alnum:]])", check_rut),
   # Any other country: a local telephone, or a number of six digits or more, after an announcing word.
   rule("PHONE", "any", "(?<![0-9])\\(?[0-9](?:[ .()/-]{0,2}[0-9]){5,13}(?![0-9])", context = "phone"),
-  rule("ID", "any", "(?<![[:alnum:]])[A-Z]{0,3}[ -]?[0-9](?:[ .-]?[0-9]){5,17}(?:-?[0-9A-Z])?(?![[:alnum:]])", context = "always")
+  rule("ID", "any", paste0("(?<![[:alnum:]])[A-Z]{0,3}[ -]?[0-9](?:[ .-]?[0-9]){5,17}(?:-?[0-9A-Z])?+(?![[:alnum:]])", not_measure), context = "always"),
+  rule("ID", "any", paste0(record_word, "(?:[ ]*(?:n\\.?[ ]*[\u00ba\u00b0]|n\\.|no\\.|nro\\.?|num\\.?|#|:|-))*[ ]*\\K[0-9]{3,5}(?![0-9]|[.,/][0-9])", not_measure), context = "never")
 )
 
 #' Rules that find identifying numbers in text
@@ -176,7 +191,17 @@ check_rules <- function(rules) {
 find_text <- function(x, rules) {
   # Matches of one string, as a data frame of type, start and end.
   found <- list()
+  # Look without the characters that are not seen; the positions are those of `x`.
+  place <- NULL
+  if (!all(charToRaw(x) < as.raw(128L))) {
+    letters <- strsplit(x, "", fixed = TRUE)[[1L]]
+    place <- which(!letters %in% unseen)
+    if (length(place) == length(letters)) place <- NULL else x <- paste(letters[place], collapse = "")
+  }
   x <- work <- plain(x)
+  # Without digits there is no number to find, and every rule looks for one,
+  # except those for e-mail addresses and the ones made by the user.
+  if (!grepl("[0-9]", x)) rules <- Filter(function(r) r$type == "EMAIL" || r$country == "own", rules)
   near_id <- near(id_word)
   near_phone <- near(phone_word)
   for (r in rules) {
@@ -187,7 +212,7 @@ find_text <- function(x, rules) {
       from <- m[i]
       to <- from + size[i] - 1L
       if (r$context != "never") {
-        sure <- r$context == "fail" && isTRUE(r$check(toupper(gsub("[ .-]", "", substr(work, from, to)))))
+        sure <- r$context == "fail" && isTRUE(r$check(toupper(gsub("[ .\r\n-]", "", substr(work, from, to)))))
         words <- if (r$context == "phone") near_phone else near_id
         # In "HC 452136" the letters are the announcing word, not a part of the
         # number as in "AB1234567".
@@ -206,6 +231,10 @@ find_text <- function(x, rules) {
   }
   if (!length(found)) return(data.frame(type = character(), start = integer(), end = integer()))
   out <- do.call(rbind, found)
+  if (!is.null(place)) {
+    out$start <- place[out$start]
+    out$end <- place[out$end]
+  }
   out[order(out$start), , drop = FALSE]
 }
 

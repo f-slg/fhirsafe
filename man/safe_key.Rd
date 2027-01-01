@@ -11,7 +11,7 @@ safe_key(file = NULL, create = FALSE)
 session.}
 
 \item{create}{Create the file when it does not exist. An existing file is
-never overwritten.}
+never overwritten. There is a warning when other accounts can use it.}
 }
 \value{
 A \code{safe_key} object. Printing it does not show the key.

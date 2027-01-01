@@ -1,5 +1,30 @@
 # fhirsafe 0.1.0.9000
 
+* What cannot be checked no longer leaves without notice. Codes, `system`,
+  units, states, countries, versions and lots are compared with the lists of
+  HL7 and ISO, the form of each catalogue and the usual units. What does not
+  fit is removed or marked `"review"`. The new argument `allow` accepts the
+  values that a person has checked.
+* `text = "remove"`, the default, also removes the display of each code.
+* An age above `max_age` is removed in any unit of time (`1140 months`, `95
+  años de edad`), in `valueInteger`, `valueRatio` and `referenceRange.age`, and
+  without a unit when the code says that it is an age. Other whole numbers
+  between the limit and 130 without a unit are marked.
+* Dates more than `max_age` years ago are removed. A birth date written as the
+  result of an observation is reduced to the year.
+* Whole numbers of six digits or more (seven with a unit) are marked.
+* `safe_ndjson()` writes the lines in a random order, without changing the
+  random seed. Use `shuffle = FALSE` to keep the order. A file created by
+  another program during the process is not replaced.
+* `safe_text()` finds record numbers of three to five digits (`HC 45213`),
+  e-mail addresses such as `rosa(at)x.ec`, and cedulas with hyphens in any
+  place, cut at the end of a line or with characters that are not seen. `hc
+  450000 UFC`, a count of colonies, stays.
+* `safe_people()` adds country, month of death, marital status, organization
+  and practitioners, and the states of every address.
+* `safe_risk()` no longer counts a missing value of `sensitive` as a different
+  one, and finds the code that a whole group shares (argument `multiple`).
+* `safe_key()` warns when other accounts can use the key file.
 * Fixes from an audit made with fictitious data. In these cases something left
   without any notice:
     * A value that is not a FHIR date is removed from the date elements.

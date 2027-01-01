@@ -12,7 +12,8 @@ safe_resource(
   text = "remove",
   rules = safe_rules(),
   max_age = 89,
-  today = Sys.Date()
+  today = Sys.Date(),
+  allow = character()
 )
 
 safe_ndjson(
@@ -23,7 +24,9 @@ safe_ndjson(
   text = "remove",
   rules = safe_rules(),
   max_age = 89,
-  today = Sys.Date()
+  today = Sys.Date(),
+  allow = character(),
+  shuffle = TRUE
 )
 }
 \arguments{
@@ -34,29 +37,37 @@ safe_ndjson(
 \item{dates}{\code{"month"} (default) or \code{"year"} shorten every date; \code{"keep"}
 leaves them as they are.}
 
-\item{text}{\code{"remove"} (default) deletes written text; \code{"mask"} keeps it
-after \code{\link[=safe_text]{safe_text()}}, which does not find names.}
+\item{text}{\code{"remove"} (default) deletes written text, including the display
+of each code; \code{"mask"} keeps it after \code{\link[=safe_text]{safe_text()}}, which does not find
+names.}
 
 \item{rules}{Rules from \code{\link[=safe_rules]{safe_rules()}} to find identity numbers.}
 
-\item{max_age}{Remove birth years and ages above this limit. For
-Observation \code{valueQuantity} and \code{valueRange}, including components,
-this applies to values explicitly expressed in years. Either endpoint
-above the limit in years removes the whole range. A laboratory range
-in other units is retained.}
+\item{max_age}{Remove birth years and ages above this limit. The result of
+an Observation counts as an age when its unit is one of time (years,
+months, days...) or when the code of the observation, or of the component,
+says that it is an age. Without either, a whole number between the limit
+and 130 is kept and marked \code{"review"}.}
 
 \item{today}{Date used to work out the age.}
+
+\item{allow}{Exact values that a person has checked: local codes, \code{system},
+units, states, countries, versions, lots or displays. A \code{system} also
+accepts its codes. Identity numbers are never accepted.}
 
 \item{input}{Path of the source NDJSON file.}
 
 \item{output}{Path of the new file. An existing file is never replaced.}
+
+\item{shuffle}{Write the lines in a random order, so that two deliveries
+cannot be joined by the position of each line.}
 }
 \value{
 \code{safe_resource()} gives a JSON string, with the report in the
 attribute \code{"report"}. \code{safe_ndjson()} gives the report invisibly: a data
 frame with the \code{action}, the element \code{path} and how many times (\code{n}).
-Reports never contain values. \code{"review"} marks kept codes and long whole
-numbers that look like an identity number: check them by hand.
+Reports never contain values. \code{"review"} marks what was kept and nobody
+could check, or looks like an identity number or an age: look at it by hand.
 }
 \description{
 \code{safe_resource()} treats one resource as JSON text. \code{safe_ndjson()} treats a
@@ -72,8 +83,16 @@ between resources still work. An explicit \code{Reference.type} must agree
 with the local target. A resource name or the corresponding HL7
 StructureDefinition URL (HTTP or HTTPS) is accepted. A contradictory
 link and its type are removed. Reference displays are removed even without
-a literal link. Terminology displays in \code{coding} and \code{Encounter.class}
-are masked and kept. Birth dates are reduced to the year.
+a literal link. Birth dates are reduced to the year, also when they
+are the result of an observation, and dates more than \code{max_age} years old
+are removed.
+
+Values that can be checked are kept: codes of the HL7 lists, codes written
+as LOINC, SNOMED CT, ICD, ATC, CVX, RxNorm and NDC write them, usual units,
+country codes and the provinces of Ecuador. A value that cannot be checked
+(a local code, another \code{system}, another state or unit) is kept and marked
+\code{"review"}, or removed when it looks like a name or a date. Once a person has
+looked at it, put it in \code{allow}.
 
 Repeated JSON names at any depth, NUL, the reserved U+0001 character,
 unpaired UTF-16 surrogate escapes and invalid UTF-8 in NDJSON stop

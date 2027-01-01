@@ -70,3 +70,19 @@ test_that("capital initials announce the number that follows", {
   same <- c("IC 452136", "PCR 452136", "cell count 250000")
   expect_equal(safe_text(same), same)
 })
+
+test_that("short record numbers, hidden e-mail addresses and split numbers are found", {
+  expect_equal(safe_text(c("HC 45213", "H.C. 4521", "HC: 45213", "MRN 45213", "historia cl\u00ednica n.\u00ba 45213")),
+               c("HC [ID]", "H.C. [ID]", "HC: [ID]", "MRN [ID]", "historia cl\u00ednica n.\u00ba [ID]"))
+  expect_equal(safe_text(c("rosa(at)x.ec", "rosa [at] x [dot] ec", "rosa arroba x punto ec", "a rosa.e(arroba)correo.ec hoy")),
+               c("[EMAIL]", "[EMAIL]", "[EMAIL]", "a [EMAIL] hoy"))
+  expect_equal(safe_text(c("171-003-4065", "17100\n34065", "17100-\r\n34065")), rep("[EC_CI]", 3))
+  expect_equal(safe_text(c("x 171003\u200b4065 y", "ro\u00adsa@x.ec", "\u200bhola")), c("x [EC_CI] y", "[EMAIL]", "\u200bhola"))
+  same <- c("hc 450000 UFC", "HC 45000 UFC/mL", "HCO3 2400", "HC 12", "HC 24.50", "171-003-4066",
+            "reunion at home", "PA 120-80-70", "10\n20\n30")
+  expect_equal(safe_text(same), same)
+  f <- safe_detect("x 171003\u200b4065 y")
+  expect_equal(c(f$start, f$end), c(3L, 13L))
+  letters <- safe_rules(extra = list(safe_rule("WARD", "Sala [A-Z]")))
+  expect_equal(safe_text("Sala B", letters), "[WARD]")
+})

@@ -5,7 +5,7 @@ test_that("the synthetic file keeps its links and loses its identities", {
   input <- system.file("extdata", "synthetic.ndjson", package = "fhirsafe")
   for (text in c("remove", "mask")) {
     out <- tempfile()
-    rep <- safe_ndjson(input, out, key, text = text)
+    rep <- safe_ndjson(input, out, key, text = text, shuffle = FALSE)
     lines <- readLines(out, encoding = "UTF-8")
     unlink(out)
     all <- paste(lines, collapse = " ")
@@ -35,17 +35,17 @@ test_that("a phrase placed in any element does not survive", {
         r[[el]] <- val
         json <- as.character(jsonlite::toJSON(r, auto_unbox = TRUE))
         res <- safe_resource(json, key)
-        # A Coding display is terminology and is kept; it is tested below.
-        flat <- gsub(paste0('"display":"', secret, '"'), "", res, fixed = TRUE)
-        expect_false(grepl("Secreta", flat), info = paste(type, el))
+        expect_false(grepl("Secreta", res), info = paste(type, el))
         expect_false(any(grepl("Secreta", attr(res, "report")$path)), info = paste(type, el))
       }
     }
   }
 })
 
-test_that("displays are kept for codes, masked, and removed for references", {
-  r <- safe_resource('{"resourceType":"Condition","code":{"coding":[{"code":"A90","display":"Dengue 1710034065"}]},"subject":{"reference":"Patient/1","display":"Zoila"}}', key)
+test_that("displays are masked when asked for, and always removed for references", {
+  j <- '{"resourceType":"Condition","code":{"coding":[{"code":"A90","display":"Dengue 1710034065"}]},"subject":{"reference":"Patient/1","display":"Zoila"}}'
+  expect_equal(back(safe_resource(j, key))$code$coding, list(list(code = "A90")))
+  r <- safe_resource(j, key, text = "mask")
   expect_equal(back(r)$code$coding[[1]]$display, "Dengue [EC_CI]")
   expect_null(back(r)$subject$display)
 })
@@ -184,6 +184,7 @@ test_that("a local link requires agreement with its declared target type", {
   expect_null(subject('"type":"Patient","reference":"https://example.invalid/Patient/p"'))
   j <- paste0('{"resourceType":"Encounter","participant":[{"type":[{"coding":[{"code":"REF"}]}],',
               '"individual":{"reference":"Practitioner/p","type":"Patient"}}]}')
+  j <- sub('"code":"REF"', '"system":"http://terminology.hl7.org/CodeSystem/v3-ParticipationType","code":"REF"', j, fixed = TRUE)
   result <- safe_resource(j, key)
   person <- back(result)$participant[[1]]
   expect_null(person$individual)
@@ -228,7 +229,7 @@ test_that("files are read in any locale, with a byte order mark and blank lines"
   writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw(enc2utf8(line)), charToRaw("\n\n\n"),
              charToRaw('{"resourceType":"Patient","id":"p"}\n')), input)
   Sys.setlocale("LC_CTYPE", "C")
-  rep <- safe_ndjson(input, output, key)
+  rep <- safe_ndjson(input, output, key, text = "mask", shuffle = FALSE)
   people <- safe_people(output)
   Sys.setlocale("LC_CTYPE", old)
   expect_equal(attr(rep, "settings")$resources, 2L)
@@ -253,7 +254,9 @@ test_that("display-only and logical references cannot carry names into the outpu
     expect_true("Observation.subject.display" %in% report$path)
   }
   code <- '{"resourceType":"Encounter","class":{"code":"AMB","display":"Ambulatory"}}'
-  expect_equal(back(safe_resource(code, key))$class$display, "Ambulatory")
+  expect_equal(back(safe_resource(code, key, text = "mask"))$class$display, "Ambulatory")
+  expect_equal(back(safe_resource(code, key, allow = "Ambulatory"))$class$display, "Ambulatory")
+  expect_null(back(safe_resource(code, key))$class$display)
 })
 
 test_that("malformed references cannot silently become local links", {
@@ -366,4 +369,151 @@ test_that("identity numbers are reviewed however the number is written", {
     r <- safe_resource(sprintf('{"resourceType":"Observation","valueQuantity":{"value":97,"unit":"%s"}}', unit), key)
     expect_equal(back(r), list(resourceType = "Observation"), info = unit)
   }
+})
+
+# Result of one resource: what stays in an element and what the report says.
+treat <- function(body, type = "Observation", ...) {
+  r <- safe_resource(sprintf('{"resourceType":"%s",%s}', type, body), key, today = "2026-06-01", ...)
+  list(out = back(r)[-1], action = attr(r, "report")$action, text = as.character(r))
+}
+
+test_that("nothing that cannot be checked leaves without notice", {
+  coding <- function(x) sprintf('"code":{"coding":[{%s}]}', x)
+  cases <- c(
+    coding('"code":"E11","display":"Juana Perez"'), coding('"code":"JuanaPerez"'), coding('"code":"juana-perez"'),
+    coding('"code":"JUANA"'), coding('"code":"45213678"'), coding('"code":"1930-05-03"'), coding('"code":"03/05/1930"'),
+    coding('"system":"http://juana.perez.example"'), coding('"system":"http://loinc.org","code":"JUANA"'),
+    coding('"system":"http://terminology.hl7.org/CodeSystem/v3-ActCode","code":"JUANA"'),
+    coding('"system":"http://snomed.info/sct","code":"45213678"'), coding('"version":"Juana1"'),
+    '"valueQuantity":{"value":7,"unit":"juana perez"}', '"valueQuantity":{"value":7,"unit":"JUANA PEREZ"}',
+    '"valueQuantity":{"value":7,"unit":"Ana"}', '"valueQuantity":{"value":7,"unit":"Perez, Juana"}',
+    '"valueQuantity":{"value":7,"code":"JUANA"}', '"valueQuantity":{"value":7,"unit":"45213678"}',
+    '"valueQuantity":{"value":45213678}', '"valueQuantity":{"value":45213678,"unit":"mg"}', '"valueQuantity":{"value":452136}',
+    '"valueInteger":45213678', '"valueInteger":95', '"valueQuantity":{"value":95}',
+    '"valueRatio":{"numerator":{"value":95},"denominator":{"value":1}}')
+  for (case in cases) expect_gt(length(treat(case)$action), 0L, label = case)
+  for (place in c("state", "country")) for (name in c("Juana Perez", "Ana", "JUANA")) {
+    r <- treat(sprintf('"address":[{"%s":"%s"}]', place, name), "Patient")
+    expect_equal(r$action, "review", info = paste(place, name))
+  }
+  for (lot in c("Juana1", "1930-05-03")) {
+    expect_equal(treat(sprintf('"lotNumber":"%s"', lot), "Immunization")$action, "removed", info = lot)
+  }
+  expect_equal(treat('"lotNumber":"45213678"', "Immunization")$action, "review")
+  expect_equal(treat('"valueQuantity":{"value":7,"unit":"1930-05-03"}')$action, "removed")
+})
+
+test_that("usual codes, units and places stay without notice", {
+  coding <- function(system, code) sprintf('"code":{"coding":[{"system":"%s","code":"%s"}]}', system, code)
+  cases <- c(
+    coding("http://loinc.org", "29463-7"), coding("http://snomed.info/sct", "38341003"),
+    coding("http://snomed.info/sct/900000000000207008/version/20240301", "386661006"),
+    coding("http://hl7.org/fhir/sid/icd-10", "A90"), coding("http://hl7.org/fhir/sid/icd-10-cm", "E11.9"),
+    coding("http://hl7.org/fhir/sid/cvx", "208"), coding("http://www.whocc.no/atc", "J01CA04"),
+    coding("http://www.nlm.nih.gov/research/umls/rxnorm", "308182"),
+    coding("http://terminology.hl7.org/CodeSystem/observation-category", "vital-signs"),
+    '"valueQuantity":{"value":250000,"unit":"/uL"}', '"valueQuantity":{"value":95,"unit":"%"}',
+    '"valueQuantity":{"value":110,"unit":"mg/dL","system":"http://unitsofmeasure.org","code":"mg/dL"}',
+    '"valueInteger":80', '"valueRange":{"high":{"value":96,"unit":"mg/dL"}}')
+  for (unit in c("mm[Hg]", "10*3/uL", "\u00b0C", "Degrees Celsius", "{beats}/min", "latidos por minuto",
+                 "c\u00e9lulas/\u00b5L", "mL/min/{1.73_m2}", "mEq/L", "[iU]/L", "a\u00f1os", "kg/m2")) {
+    cases <- c(cases, sprintf('"valueQuantity":{"value":7,"unit":"%s"}', unit))
+  }
+  for (case in cases) {
+    r <- treat(case)
+    expect_length(r$action, 0L)
+    expect_equal(r$text, sprintf('{"resourceType":"Observation",%s}', case))
+  }
+  for (state in c("Pichincha", "Manab\u00ed", "GUAYAS")) for (country in c("EC", "ECU", "Ecuador", "BR")) {
+    expect_length(treat(sprintf('"address":[{"state":"%s","country":"%s"}]', state, country), "Patient")$action, 0L)
+  }
+})
+
+test_that("checked values can be allowed, but not identity numbers", {
+  local <- '"code":{"coding":[{"system":"http://hospital.example/lab","code":"GLUCOSA"}]},"valueQuantity":{"value":7,"unit":"cruces"}'
+  expect_equal(treat(local)$action, rep("review", 3))
+  expect_length(treat(local, allow = c("http://hospital.example/lab", "cruces"))$action, 0L)
+  expect_length(treat('"address":[{"state":"Bavaria"}]', "Patient", allow = "Bavaria")$action, 0L)
+  number <- '"code":{"coding":[{"system":"urn:x:1710034065"}]}'
+  expect_equal(treat(number, allow = "urn:x:1710034065")$action, "removed")
+  expect_error(safe_resource("{}", key, allow = 1), "allow")
+})
+
+test_that("an age above the limit is removed in any unit and result", {
+  age <- '"code":{"coding":[{"system":"http://loinc.org","code":"30525-0"}]},'
+  said <- '"code":{"text":"Edad del paciente"},'
+  gone <- c(
+    '"valueQuantity":{"value":1140,"unit":"months"}', '"valueQuantity":{"value":1140,"unit":"meses"}',
+    '"valueQuantity":{"value":95,"unit":"a\u00f1os de edad"}', '"valueQuantity":{"value":95,"unit":"years old"}',
+    '"valueQuantity":{"value":34700,"code":"d"}', '"valueRange":{"low":{"value":1140,"code":"mo"}}',
+    '"valueRatio":{"numerator":{"value":95,"code":"a"}}',
+    paste0(age, '"valueQuantity":{"value":95}'), paste0(age, '"valueInteger":95'), paste0(said, '"valueInteger":95'),
+    paste0(age, '"valueRatio":{"numerator":{"value":95}}'), paste0(age, '"valueRange":{"high":{"value":95}}'))
+  for (case in gone) {
+    r <- treat(case)
+    expect_no_match(r$text, "95|1140|34700", info = case)
+    expect_true("removed" %in% r$action, info = case)
+  }
+  expect_match(treat(paste0(age, '"valueInteger":80'))$text, '"valueInteger":80', fixed = TRUE)
+  expect_no_match(treat(paste0(age, '"valueString":"95 a"'), text = "mask")$text, "95")
+  part <- '"component":[{"code":{"coding":[{"code":"30525-0"}]},"valueInteger":95},{"valueInteger":70}]'
+  r <- treat(part)
+  expect_no_match(r$text, "95")
+  expect_match(r$text, '"valueInteger":70', fixed = TRUE)
+  limits <- function(x) treat(sprintf('"referenceRange":[{"age":{%s}}]', x))$out$referenceRange
+  expect_null(limits('"low":{"value":95,"code":"a"},"high":{"value":120,"code":"a"}'))
+  expect_equal(limits('"low":{"value":18,"code":"a"},"high":{"value":120,"code":"a"}')[[1]]$age$high$value, 120L)
+})
+
+test_that("old dates and birth dates written as results do not tell the age", {
+  for (case in c("Condition" = '"onsetDateTime":"1930-05-03"', "Condition" = '"onsetPeriod":{"start":"1930-05-03"}',
+                 "Observation" = '"valueDateTime":"1930-05-03"', "AllergyIntolerance" = '"lastOccurrence":"1930"')) {
+    for (dates in c("month", "year", "keep")) {
+      r <- treat(case, if (grepl("onset", case)) "Condition" else if (grepl("last", case)) "AllergyIntolerance" else "Observation", dates = dates)
+      expect_no_match(r$text, "1930", info = case)
+      expect_equal(r$action, "removed", info = case)
+    }
+  }
+  birth <- '"code":{"coding":[{"system":"http://loinc.org","code":"21112-8"}]},"valueDateTime":"1980-05-03","effectiveDateTime":"2026-01-15"'
+  r <- treat(birth, dates = "keep")$out
+  expect_equal(r$valueDateTime, "1980")
+  expect_equal(r$effectiveDateTime, "2026-01-15")
+  expect_equal(treat('"valueDateTime":"1990-05-03"')$out$valueDateTime, "1990-05")
+  expect_match(treat('"onsetDateTime":"1930-05-03"', "Condition", max_age = Inf)$text, "1930-05")
+})
+
+test_that("the lines are written in another order, complete and only once", {
+  input <- tempfile()
+  output <- tempfile()
+  on.exit(unlink(c(input, output)))
+  # Lines of different length, with characters of more than one byte.
+  place <- rep(c("Manab\u00ed", "Pichincha", "Ca\u00f1ar"), length.out = 300)
+  writeLines(enc2utf8(sprintf('{"resourceType":"Patient","id":"p%d","address":[{"state":"%s"}]}', 1:300, place)), input, useBytes = TRUE)
+  set.seed(1)
+  seed <- .Random.seed
+  safe_ndjson(input, output, key)
+  expect_identical(.Random.seed, seed)
+  mixed <- readLines(output, encoding = "UTF-8")
+  unlink(output)
+  safe_ndjson(input, output, key, shuffle = FALSE)
+  plain <- readLines(output, encoding = "UTF-8")
+  expect_false(identical(mixed, plain))
+  expect_setequal(mixed, plain)
+  expect_length(mixed, 300L)
+  expect_error(safe_ndjson(input, tempfile(), key, shuffle = NA), "shuffle")
+})
+
+test_that("a file made by another program in the meantime is not lost", {
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE))
+  part <- file.path(dir, "part")
+  output <- file.path(dir, "out")
+  writeLines("new", part)
+  writeLines("other", output)
+  expect_error(publish(part, output), "already exists")
+  expect_equal(readLines(output), "other")
+  unlink(output)
+  publish(part, output)
+  expect_equal(readLines(output), "new")
 })

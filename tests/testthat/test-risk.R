@@ -147,10 +147,10 @@ test_that("first_month uses event fields and excludes dates that are results", {
   # The reader checks the typed link independently, including external edits.
   expect_identical(safe_people(input)$first_month, expected)
   expect_true(is.na(safe_people(input)$diagnoses[6L]))
-  safe_ndjson(input, output, safe_key())
+  safe_ndjson(input, output, safe_key(), shuffle = FALSE)
   expect_identical(safe_people(output)$first_month, expected)
   unlink(output)
-  safe_ndjson(input, output, safe_key(), dates = "year")
+  safe_ndjson(input, output, safe_key(), dates = "year", shuffle = FALSE)
   expect_identical(safe_people(output)$first_month, substr(expected, 1L, 4L))
 })
 
@@ -163,4 +163,32 @@ test_that("suppression does not return columns that would undo it", {
   expect_named(out, c("sex", "age", "dx"))
   expect_no_message(safe_suppress(d[c("sex", "age")], c("sex", "age"), 5))
   expect_error(safe_suppress(d, "sex", 5, keep = "other"), "keep")
+})
+
+test_that("a missing or an additional diagnosis does not hide what the group shares", {
+  risk <- function(x, column = "diagnoses", ...) {
+    d <- stats::setNames(data.frame("F", x), c("sex", column))
+    safe_risk(d, "sex", 2, sensitive = column, ...)$sensitive$people_revealed
+  }
+  expect_equal(risk(c("B20", "B20", "B20", NA)), 4)
+  expect_equal(risk(c("B20 E11", "B20 I10", "B20")), 3)
+  expect_equal(risk(c("B20 E11", "I10", "B20")), 0)
+  expect_equal(risk(c("type 1", "type 2"), "illness"), 0)
+  expect_equal(risk(c("type 1", "type 2"), "illness", multiple = "illness"), 2)
+  expect_error(risk("A", multiple = "other"), "multiple")
+})
+
+test_that("one row per person gathers everything that the file says", {
+  f <- tempfile()
+  on.exit(unlink(f))
+  writeLines(paste0('{"resourceType":"Patient","id":"a","address":[{"state":"Loja","country":"EC"},{"state":"Azuay"}],',
+    '"maritalStatus":{"coding":[{"code":"M"}]},"deceasedDateTime":"2026-02",',
+    '"managingOrganization":{"reference":"Organization/o"},"generalPractitioner":[{"reference":"Practitioner/p"}]}'), f)
+  p <- safe_people(f)
+  expect_equal(p$state, "Azuay | Loja")
+  expect_equal(c(p$country, p$deceased_month, p$marital_status), c("EC", "2026-02", "M"))
+  expect_equal(c(p$organization, p$practitioner), c("Organization/o", "Practitioner/p"))
+  writeLines('{"resourceType":"Patient","id":"a"}', f)
+  p <- safe_people(f)
+  expect_true(all(is.na(p[c("state", "country", "deceased_month", "marital_status", "organization", "practitioner")])))
 })

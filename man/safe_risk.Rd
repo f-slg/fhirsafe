@@ -4,7 +4,13 @@
 \alias{safe_risk}
 \title{Measure the risk of re-identification}
 \usage{
-safe_risk(data, keys, k = 5, sensitive = NULL)
+safe_risk(
+  data,
+  keys,
+  k = 5,
+  sensitive = NULL,
+  multiple = intersect("diagnoses", sensitive)
+)
 }
 \arguments{
 \item{data}{Data frame with \strong{one row per person}. Each selected column
@@ -18,7 +24,11 @@ are unsupported. Numeric values are compared without formatting them.}
 
 \item{sensitive}{Names of columns that must not be inferred, such as a
 diagnosis. When everybody in a group has the same value, belonging to the
-group reveals it.}
+group reveals it. Missing values do not count as a different one.}
+
+\item{multiple}{Columns of \code{sensitive} with several codes separated by
+spaces, as \code{diagnoses} of \code{\link[=safe_people]{safe_people()}}. One code shared by the whole
+group is also revealed, although the other codes are different.}
 }
 \value{
 A \code{safe_risk} object: a list with \code{people}, \code{groups}, \code{smallest},
